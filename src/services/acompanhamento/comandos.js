@@ -90,7 +90,7 @@ export function cadenciaPorExtenso(dias) {
  * quando ele conta dor ou dificuldade, e como parar. A boas-vindas da trilha
  * vem depois, pela régua. O professor só pelo nome: o cadastro não diz gênero.
  */
-export function textoDoAceite({ nome, professor, cadenciaDias }) {
+export function textoDoAceite({ nome, professor, cadenciaDias, numeroNovo = null }) {
   return [
     `Pronto${nome ? `, ${nome}` : ''}! Seu acompanhamento está ativo 🙌`,
     '',
@@ -102,6 +102,13 @@ export function textoDoAceite({ nome, professor, cadenciaDias }) {
       : 'Se contar alguma dor ou dificuldade, a equipe que acompanha você na academia fica sabendo e fala com você.',
     '',
     'Para pausar, mande *PAUSAR ACOMPANHAMENTO*. Para não receber mais nada, *SAIR*.',
+    // Pelo número novo (API oficial, 28/11/2026): o aluno conhece o principal,
+    // e este precisa entrar nos contatos dele para não parecer desconhecido.
+    ...(numeroNovo ? [
+      '',
+      'Salva este número nos seus contatos: é por ele que as mensagens e os relatórios do acompanhamento chegam. ' +
+        `O atendimento da academia continua no ${numeroNovo.atendimento}.`,
+    ] : []),
   ].join('\n');
 }
 

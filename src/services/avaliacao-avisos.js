@@ -43,8 +43,10 @@
 import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { supabase } from '../lib/supabase.js';
-import { sendText, normalizePhone } from './evolution.js';
-import { getOrCreateContact, getOrCreateConversation, saveMessage } from './contacts.js';
+import { normalizePhone } from './evolution.js';
+import { getOrCreateContact } from './contacts.js';
+import { enviarAoAluno, peloOficial } from './acompanhamento/canal.js';
+import { ASSUNTO_DA_AVALIACAO, MODELOS } from './acompanhamento/canal-regras.js';
 import { estaNaJanela } from './followup.js';
 import { recomeco } from './recomeco.js';
 import { estaSuprimido } from './campanhas.js';
@@ -273,7 +275,7 @@ export async function enviarAvisos({ agora = new Date() } = {}) {
     // o envio falharia e o aviso gastaria as tentativas. Segue `pendente`, e
     // o que passar do prazo é cancelado como sempre. No ensaio (`envio`
     // desligado) nada vai ao WhatsApp, e nada muda.
-    if (c.envio) {
+    if (c.envio && !peloOficial()) {
       const situacao = await recomeco.situacao(agora);
       if (situacao.ativo && situacao.dia == null) {
         if (Date.now() - avisouRecomecoEm > 60 * 60_000) {
@@ -328,7 +330,7 @@ export async function enviarAvisos({ agora = new Date() } = {}) {
         }
 
         // Fora do teto do número (decisão de 03/11/2026, `limite-envio.js`).
-        if (feitos > 0) await esperar(20_000 + Math.random() * 20_000);
+        if (feitos > 0 && !peloOficial()) await esperar(20_000 + Math.random() * 20_000);
 
         const contato = await getOrCreateContact(aviso.phone, aviso.nome_completo ?? null);
         // Quem compra a avaliação é aluno: a resposta abre atendimento de
@@ -337,17 +339,22 @@ export async function enviarAvisos({ agora = new Date() } = {}) {
           await supabase.from('wa_contacts').update({ tipo_contato: 'aluno', evo_member_id: aviso.id_member })
             .eq('id', contato.id).is('tipo_contato', null);
         }
-        const conversa = await getOrCreateConversation(contato.id);
-        const r = await sendText(aviso.phone, texto, { abertura: true });
-        await saveMessage({
-          conversationId: conversa.id, contactId: contato.id, direction: 'outbound', content: texto,
-          contentType: 'text', sentBy: SENT_BY_AVALIACAO, evolutionMsgId: r?.key?.id || null, status: 'sent',
+        // Pelo número oficial (28/11/2026): fora da janela sai o aviso com
+        // botão, e o texto com o link segue quando a pessoa toca ou responde —
+        // a consultora avisa disso na venda. Cada etapa tem a sua vaga entre
+        // os retidos: o lembrete não apaga o questionário que ainda espera.
+        const nome = primeiroNome(aviso.nome) || null;
+        await enviarAoAluno({
+          phone: aviso.phone, texto, sentBy: SENT_BY_AVALIACAO, abertura: true, nome, chave: `avaliacao:${aviso.etapa}`,
+          pedido: nome ? { modelo: MODELOS.avaliacao, campos: [nome, ASSUNTO_DA_AVALIACAO[aviso.etapa] ?? 'uma mensagem'] } : null,
           metadata: { avaliacao: aviso.etapa, aviso: aviso.id },
         });
         await atualizar(aviso, { status: 'enviado', texto, questionario, enviado_em: new Date().toISOString() });
         feitos++;
         logger.info(`[avaliacao] Enviado: ${aviso.etapa} ao membro ${aviso.id_member}`);
       } catch (err) {
+        // Sem modelo aprovado na Meta, espera: não conta como tentativa.
+        if (err.semModelo) { logger.info(`[avaliacao] ${err.message}`); break; }
         const tentativas = (original.tentativas ?? 0) + 1;
         logger.error(`[avaliacao] Aviso ${original.id} falhou: ${err.message}`);
         await atualizar(original, {

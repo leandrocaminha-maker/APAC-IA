@@ -54,6 +54,7 @@
  * entre ele e a internet. Não afrouxe.
  */
 import { Router } from 'express';
+import { peloOficial } from '../services/acompanhamento/canal.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
@@ -129,9 +130,13 @@ export function numeroParaLink(numero) {
 }
 
 router.get('/numero', assinado, (req, res) => {
-  const numero = numeroParaLink(config.whatsapp.numeroPrincipal);
-  if (!numero) return res.status(503).json({ error: 'WHATSAPP_NUMERO_PRINCIPAL não definido.' });
-  res.json({ numero, exibicao: config.whatsapp.numeroPrincipal });
+  // O número para o qual o aluno manda "ATIVAR <código>" (o QR do relatório):
+  // o do acompanhamento na API oficial quando o canal é ele; senão, o principal.
+  const oficial = peloOficial();
+  const exibicao = oficial ? config.whatsapp.numeroAcompanhamento : config.whatsapp.numeroPrincipal;
+  const numero = numeroParaLink(exibicao);
+  if (!numero) return res.status(503).json({ error: 'Número do WhatsApp não definido.' });
+  res.json({ numero, exibicao, canal: oficial ? 'oficial' : 'evolution', atendimento: numeroParaLink(config.whatsapp.numeroPrincipal) });
 });
 
 router.get('/treinos', assinado, async (req, res) => {

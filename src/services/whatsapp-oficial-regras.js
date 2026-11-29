@@ -53,6 +53,51 @@ export function corpoDoTexto(telefone, texto) {
   };
 }
 
+/** O corpo de um documento já subido à Meta (`midiaId`). Só dentro da janela. */
+export function corpoDoDocumento(telefone, { midiaId, nome, legenda = '' }) {
+  return {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: telefoneParaApi(telefone),
+    type: 'document',
+    document: { id: midiaId, ...(nome ? { filename: nome } : {}), ...(legenda ? { caption: legenda } : {}) },
+  };
+}
+
+/**
+ * O corpo de uma mídia já subida à Meta: `image`, `video`, `document` ou
+ * `audio` (o áudio não leva legenda nem nome). Só dentro da janela.
+ */
+export function corpoDaMidia(telefone, tipo, { midiaId, nome, legenda = '' }) {
+  const m = { id: midiaId };
+  if (tipo !== 'audio' && legenda) m.caption = legenda;
+  if (tipo === 'document' && nome) m.filename = nome;
+  return { messaging_product: 'whatsapp', recipient_type: 'individual', to: telefoneParaApi(telefone), type: tipo, [tipo]: m };
+}
+
+/** A reação a uma mensagem recebida ('' tira a reação). */
+export function corpoDaReacao(telefone, mensagemId, emoji) {
+  return {
+    messaging_product: 'whatsapp', recipient_type: 'individual', to: telefoneParaApi(telefone),
+    type: 'reaction', reaction: { message_id: mensagemId, emoji },
+  };
+}
+
+/** O corpo de um cartão de contato: a pessoa toca e salva o número. */
+export function corpoDoContato(telefone, { nome, numero }) {
+  const digitos = telefoneParaApi(numero);
+  return {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: telefoneParaApi(telefone),
+    type: 'contacts',
+    contacts: [{
+      name: { formatted_name: nome, first_name: nome },
+      phones: [{ phone: `+${digitos}`, wa_id: digitos, type: 'WORK' }],
+    }],
+  };
+}
+
 /**
  * A assinatura do aviso confere?
  *

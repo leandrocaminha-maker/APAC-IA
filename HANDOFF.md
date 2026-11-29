@@ -1,5 +1,6 @@
 # Estado do projeto — handoff
 
+> **28/11/2026, noite: ALUNO, EQUIPE e avisos da avaliação no número oficial estão ESCRITOS (sem commit, sem deploy), com 11 modelos em análise na Meta — o aviso da régua voltou como MARKETING. Chaves: `ACOMPANHAMENTO_CANAL`, `EQUIPE_CANAL`, `ACOMPANHAMENTO_ENVIO_ALUNOS`, `ACOMPANHAMENTO_INFORMATIVO_ALUNOS` (primeira seção).**
 > **28/11/2026: o segundo número (11 98222-6548) saiu da Evolution e está na API OFICIAL do WhatsApp (Cloud API) desde 27/11. Envio, recebimento e modelo aprovado funcionam; o informativo à equipe está LIGADO e sai a partir de segunda, 30/11, no turno de cada um. Próximo passo, decidido pelo responsável: transferir o ACOMPANHAMENTO para este número — a sessão seguinte parte da pasta do Prescrev (primeira seção). A pesquisa `satisfacao-2026` está PAUSADA e não tem mais por onde sair.**
 > **25/11/2026: o lembrete de aferir a PA no dia da sessão (Prescrev 070) está no ar desde 11h30 (deploy de `7bdd51c`), DESLIGADO até `ACOMPANHAMENTO_PA=true` — falta o ensaio com um aluno real (primeira seção). No deploy, a fila estava vazia e o recomeço da restrição de 24/11 no dia 1 de 8.**
 > **🚨 16/11/2026, 17h57: a Meta restringiu o número principal de novo (a segunda vez em três dias). A sessão está `close`, à espera de a restrição cair no celular para parear. O recomeço automático está no ar desde 19h16 (deploy de `2e54b75`): a queda está gravada e a máquina não inicia conversa até o número voltar e passar os três primeiros dias da rampa (primeira seção).**
@@ -11,6 +12,138 @@
 > Para o plano original, ver [implementation_plan.md](implementation_plan.md).
 > Para os achados de prompt e base — aplicados e pendentes — ver
 > [REVISAO-PROMPT.md](REVISAO-PROMPT.md).
+
+## Aluno, equipe e avisos da avaliação no número oficial (28/11/2026) — ESCRITO, sem commit e sem deploy
+
+Decisões do responsável em 28/11: tudo o que a máquina manda ao ALUNO
+(régua, relatório em PDF, encontros, lembrete dos testes, reavaliação,
+ativação), à EQUIPE (briefing, ponte, agendas, PA, gerência, retorno da
+aula) e a quem COMPROU A AVALIAÇÃO (questionário e lembretes) sai pelo
+segundo número (11 98222-6548, Cloud API). No principal ficam a Leia de
+vendas, o follow-up, a fila, a campanha e o painel dos consultores.
+
+### As chaves (todas nascem sem mudar nada)
+
+| `.env` | Padrão | O que faz |
+|---|---|---|
+| `ACOMPANHAMENTO_CANAL` | `evolution` | `oficial` passa o aluno e os avisos da avaliação para o número novo. Muda também o número de `/acompanhamento/numero` — o do QR code do Relatório 1 do Prescrev |
+| `EQUIPE_CANAL` | `evolution` | `oficial` passa tudo o que vai à equipe. Separada para a equipe poder ir primeiro |
+| `ACOMPANHAMENTO_ENVIO_ALUNOS` | `true` | `false` PAUSA o que a máquina inicia com o aluno (régua, relatório, encontros, lembrete dos testes), nos dois números. ATIVAR, a Leia respondendo, a equipe e os avisos da avaliação continuam |
+| `ACOMPANHAMENTO_INFORMATIVO_ALUNOS` | `false` | `true` manda UMA vez, a cada inscrição ativa, o informativo da mudança de número (`acomp_numero_novo`). Só com o canal do aluno no oficial; não depende da pausa |
+| `WHATSAPP_NUMERO_ACOMPANHAMENTO` | `11 98222-6548` | o número do QR e do cartão de contato |
+
+As quatro só valem com as `WA_OFICIAL_*` preenchidas.
+
+### O código
+
+| Arquivo | O que faz |
+|---|---|
+| `acompanhamento/canal-regras.js` | PURO. O catálogo dos modelos (`MODELOS`), as regras da Meta para o texto (`problemasDoModelo`), a janela de 24 h, a forma do envio (`formaDoEnvio`), os botões, o assunto do aviso à equipe |
+| `acompanhamento/canal.js` | `enviarAoAluno` (as frentes do aluno e da avaliação: escolhe o número, manda e grava); `enviarRoteado` e `destinoOficial` (o desvio do que sai pelo `evolution.js`); os retidos (`soltarRetidos`, `descartarRetidos`); `modelosAprovados` (lista da Meta, 10 min) |
+| `evolution.js` | `sendText`, `sendMediaBase64`, `sendAudio` chamam `enviarRoteado` antes da pista; `sendReaction` vai à Meta quando o id é `wamid.` |
+| `acompanhamento/entrada-oficial.js` | O que CHEGA ao número oficial: grava em `wa_messages` (`metadata.canal='oficial'`, `midia_id`), entrega os retidos, e passa às mesmas portas do principal — retorno da aula, EQUIPE, 1/2/3, ponte, SAIR, ATIVAR/PAUSAR, a Leia do acompanhamento (12 s de espera dos balões) |
+| `transcricao.js` | `baixarMidia` busca na Meta a mídia de mensagem `wamid.` (áudio transcrito, mídia da ponte) |
+| `acompanhamento/informativo-alunos.js` | O informativo da mudança a quem já ativou (marcador `oficial:informativo_alunos`, 20 por ciclo, na janela de contato) |
+| `whatsapp-oficial.js` | + `enviarMidia`, `enviarDocumento`, `enviarReacao`, `enviarContato`, `baixarMidia`, `bibliotecaDeModelos` |
+| `scripts/oficial.js` | + `biblioteca [busca]`, `catalogo`, `submeter` |
+
+**O roteamento (`destinoOficial`).** Nenhuma frente da equipe foi reescrita:
+todas seguem chamando `sendText` e gravando como antes. O desvio é pelo
+DESTINATÁRIO:
+
+- `equipe` (com `EQUIPE_CANAL=oficial`): quem está em `acomp_equipe`, quem
+  tem papel na gerência (gerente, coordenação, consultor) e o telefone dos
+  avisos de operação;
+- `aluno` (com `ACOMPANHAMENTO_CANAL=oficial`): inscrição ativa que NÃO
+  escreveu ao principal nas últimas 24 h — é a ponte do professor. Quem está
+  conversando pelo principal é respondido lá.
+
+As listas ficam 5 min em memória. O consultor escrevendo pelo painel a
+alguém da equipe também desvia.
+
+**Como sai fora da janela de 24 h.** Modelo COMPLETO quando o modelo é a
+mensagem (lembrete da véspera, convite, reavaliação, resultado, o
+informativo da mudança). Senão, um AVISO com botão, e o conteúdo fica RETIDO
+em `crm_controle` (`oficial:retidos`), numa lista por número, 72 h:
+
+- a mensagem da régua substitui a anterior (chave `mensagem`); relatório e
+  cada etapa da avaliação têm chave própria;
+- os da equipe ACUMULAM e saem todos, na ordem, no toque. O aviso à equipe
+  não se repete enquanto o anterior espera (8 h);
+- o item roteado é gravado por quem chamou com id provisório `retido:<uuid>`;
+  na entrega o id vira o da Meta, para a citação (1/2/3, ponte) achar a linha.
+
+Sem modelo aprovado, o envio ESPERA (`err.semModelo`): não conta como falha.
+**Para a equipe isso é erro de envio** — o briefing trata como falha comum.
+Não ligar `EQUIPE_CANAL` antes de `equipe_aviso_novo` estar aprovado.
+
+**O que sai pelo oficial não conta no teto do principal** nem passa pelo
+portão e pelo espaçamento. O sub-teto do acompanhamento continua.
+
+### Os modelos — 11 submetidos em 28/11 (23h30 e 00h10), em análise
+
+| Modelo | Categoria que a Meta mostrou |
+|---|---|
+| `acomp_mensagem_do_programa` (o aviso da régua) | **MARKETING** — pedido como utility, reclassificado ainda em análise |
+| `acomp_relatorio_pronto`, `acomp_ativacao_confirmada`, `acomp_lembrete_encontro`, `acomp_convite_encontro`, `acomp_lembrete_testes`, `acomp_reavaliacao_prevista`, `acomp_resultado_reavaliacao`, `acomp_numero_novo` | utility |
+| `equipe_aviso_novo`, `avaliacao_orientacoes` | utility |
+
+A régua inteira (rotina, incentivo, ausência) depende do aviso que voltou
+como marketing: R$ 0,3217 por envio contra R$ 0,035. **Decisão do
+responsável, em aberto.** Não reescrevi o aviso para parecer transacional:
+dizer que é "atualização do programa" para um texto de incentivo é o que faz
+a Meta pausar modelo. Conferir com `npm run oficial -- modelos`.
+
+**A biblioteca de modelos prontos existe** (`GET /message_template_library`,
+na raiz da Graph API, e não na conta): 186 em pt_BR, quase tudo de pedido,
+pagamento e banco. Os de compromisso (`appointment_reminder_2`,
+`appointment_reschedule_1`, `appointment_cancellation_1`) servem de
+referência, mas o texto é fixo, em português de tradução, e exigem botão de
+link. Nenhum foi copiado.
+
+### Para ligar, nesta ordem
+
+1. Commit e deploy com `ACOMPANHAMENTO_ENVIO_ALUNOS=false`: pausa o envio ao
+   aluno e põe a entrada do número oficial no ar (o "Recebi" da equipe na
+   segunda passa a ser gravado e abre a janela).
+2. Segunda, 30/11: conferir o informativo à equipe nas linhas `[oficial]`.
+3. `equipe_aviso_novo` aprovado: ensaio com um número da casa e
+   `EQUIPE_CANAL=oficial`.
+4. Modelos do aluno aprovados: `ACOMPANHAMENTO_CANAL=oficial` e
+   `ACOMPANHAMENTO_INFORMATIVO_ALUNOS=true` (o informativo sai primeiro), e
+   depois `ACOMPANHAMENTO_ENVIO_ALUNOS=true`.
+5. Prescrev: `NEXT_PUBLIC_WHATSAPP_ACOMPANHAMENTO` no `.env` e build — o link
+   do código no card do cliente e o do código EQUIPE. O QR do Relatório 1
+   muda sozinho com o passo 4.
+6. Mudar o recado e a descrição do perfil do número: hoje dizem "Avisos… Não
+   há atendimento por aqui", e a Leia do acompanhamento passa a responder ali.
+7. A consultora avisa, na venda da avaliação, que a mensagem chega por outro
+   número e que é preciso tocar no botão ou responder para receber o link.
+
+### Limites, e o que não foi testado
+
+- **Nada foi enviado de verdade por este caminho.** Os testes (489) são das
+  regras puras. O envio de mídia e de documento, o cartão de contato, os
+  retidos, o roteamento, a entrada, a citação pelo `context.id` e o download
+  de mídia da Meta não rodaram contra a Meta. Ensaiar com um número da casa.
+- **A ponte é o trecho de maior risco**: depende da citação (não testada),
+  do id provisório virando o da Meta e de mídia nos dois sentidos.
+- **Áudio enviado pelo oficial** sobe como `audio/ogg`; se a Meta recusar o
+  arquivo que veio da Evolution, o áudio da ponte falha.
+- **Quem já ativou não escreveu ao número novo**: o informativo chega de um
+  número desconhecido. O perfil e o nome de exibição ("AP Academia", em
+  análise) é que dizem quem é.
+- **O comprador da avaliação que responde além do toque** recebe o aviso
+  fixo com o número de atendimento: não há Leia para ele no número novo.
+- **Handoff da Leia do acompanhamento** põe a conversa em modo humano, e o
+  consultor responde pelo painel — que envia pelo principal.
+- **Cada `sendText` do principal passa a consultar o roteamento** (listas em
+  memória; para aluno com inscrição ativa, uma consulta a mais). Não medido.
+- **Teto de gasto** não existe.
+- Os filtros `metadata->>canal` (teto e janela) não foram conferidos contra
+  o banco.
+- `fila-espacada.test.js` falhou uma vez em seis rodadas, com e sem esta
+  mudança: é de tempo.
 
 ## O segundo número na API oficial do WhatsApp (27 e 28/11/2026) — no ar (`dd1ea23`)
 

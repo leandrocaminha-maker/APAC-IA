@@ -18,6 +18,7 @@ import { Router } from 'express';
 import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { assinaturaConfere, lerAviso } from '../services/whatsapp-oficial-regras.js';
+import { tratarMensagem, tratarStatus } from '../services/acompanhamento/entrada-oficial.js';
 
 const router = Router();
 
@@ -62,11 +63,14 @@ router.post('/', (req, res) => {
           `[oficial] 📩 ${item.de}${item.nome ? ` (${item.nome})` : ''} — ${item.formato}: ` +
           `${item.conteudo.slice(0, 300)} (id ${item.id})${outro}`,
         );
+        // Só o que é do NOSSO número é tratado (o app pode ter outro).
+        if (!outro) void tratarMensagem(item);
       } else if (item.status === 'failed') {
         logger.warn(
           `[oficial] ❌ falhou para ${item.para} — Meta ${item.erro?.codigo ?? '?'}: ` +
           `${item.erro?.texto ?? 'sem detalhe'} (id ${item.id})${outro}`,
         );
+        if (!outro) void tratarStatus(item);
       } else {
         const preco = item.cobrada === null
           ? ''

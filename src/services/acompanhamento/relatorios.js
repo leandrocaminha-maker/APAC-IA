@@ -40,13 +40,16 @@
 import { config } from '../../config.js';
 import { logger } from '../../lib/logger.js';
 import { supabase } from '../../lib/supabase.js';
-import { sendMediaBase64 } from '../evolution.js';
-import { getOrCreateContact, getOrCreateConversation, saveMessage } from '../contacts.js';
 import { dentroDaJanela } from '../followup.js';
 import { estaSuprimido } from '../campanhas.js';
 import { limiteEnvio } from '../limite-envio.js';
 import { SENT_BY_REGUA } from './conversa.js';
-import { baixarRelatorio, buscarRelatorios } from './prescrev.js';
+import { buscarRelatorios } from './prescrev.js';
+import { enviarAoAluno, envioAosAlunosPausado, peloOficial } from './canal.js';
+import { MODELOS } from './canal-regras.js';
+
+/** Como o modelo da Meta chama cada documento ("O seu … está pronto"). */
+export const NOME_DO_DOCUMENTO = { inicial: 'relatório inicial', completo: 'relatório completo', corrigido: 'relatório corrigido' };
 
 export const TENTATIVAS_MAX = 3;
 
@@ -106,6 +109,8 @@ let enviando = false;
  */
 export async function enviarRelatorios({ agora = new Date(), clienteId = null, emResposta = false } = {}) {
   if (config.acompanhamento.dryRun) return 0;
+  // A pausa segura o que a máquina inicia; o relatório da ativação é resposta.
+  if (!emResposta && envioAosAlunosPausado()) return 0;
   if (!emResposta && dentroDaJanela(agora).getTime() !== agora.getTime()) return 0;
   // Uma rodada por vez: a ativação que chega no meio do worker fica para o ciclo seguinte dele.
   if (enviando) return 0;
@@ -146,27 +151,22 @@ export async function enviarRelatorios({ agora = new Date(), clienteId = null, e
         versao: relatorio.versao, phone: inscricao.phone, corrigido, tentativas: tentativas + 1 };
       try {
         if (await estaSuprimido(inscricao.phone)) continue;
-        if (!emResposta) {
+        if (!emResposta && !peloOficial()) {
           const cota = await limiteEnvio.podeIniciarAcompanhamento();
           if (!cota.ok) { logger.info(`[relatorios] Teto do número: ${cota.motivo}. Fica para o próximo ciclo.`); break; }
         }
         // Número Baileys não manda rajada.
-        if (enviados > 0) await esperar(20_000 + Math.random() * 20_000);
+        if (enviados > 0 && !peloOficial()) await esperar(20_000 + Math.random() * 20_000);
 
-        const arquivo = await baixarRelatorio(relatorio.id);
         const legenda = legendaDoRelatorio(lista.mensagens, relatorio, corrigido);
-        const nomeArquivo = arquivo.nome_arquivo ?? relatorio.nome_arquivo;
-        const r = await sendMediaBase64(inscricao.phone, {
-          base64: arquivo.base64, mimetype: arquivo.mimetype ?? 'application/pdf',
-          fileName: nomeArquivo, caption: legenda, mediatype: 'document',
-        }, { abertura: !emResposta });
-        const contato = await getOrCreateContact(inscricao.phone, null);
-        const conversa = await getOrCreateConversation(contato.id);
-        await saveMessage({
-          conversationId: conversa.id, contactId: contato.id, direction: 'outbound', content: legenda,
-          contentType: 'document', sentBy: SENT_BY_REGUA, evolutionMsgId: r?.key?.id || null, status: 'sent',
-          // `arquivo`: o painel mostra o anexo no balão, e não só a legenda.
-          metadata: { acompanhamento: 'relatorio', relatorio: relatorio.id, tipo: relatorio.tipo, versao: relatorio.versao, corrigido, arquivo: nomeArquivo },
+        const nome = relatorio.primeiro_nome?.trim() || null;
+        // Fora da janela de 24 h do número oficial, sai o aviso "o seu relatório
+        // está pronto", e o PDF segue quando a pessoa toca no botão.
+        await enviarAoAluno({
+          phone: inscricao.phone, texto: legenda, sentBy: SENT_BY_REGUA, abertura: !emResposta, nome,
+          documento: { relatorioId: relatorio.id, nome: relatorio.nome_arquivo },
+          pedido: nome ? { modelo: MODELOS.relatorio, campos: [nome, NOME_DO_DOCUMENTO[corrigido ? 'corrigido' : relatorio.tipo] ?? 'relatório'] } : null,
+          metadata: { acompanhamento: 'relatorio', relatorio: relatorio.id, tipo: relatorio.tipo, versao: relatorio.versao, corrigido },
         });
         await supabase.from('acomp_relatorios').upsert({
           ...registro, status: 'enviado', enviado_em: new Date().toISOString(), ultimo_erro: null,
@@ -174,6 +174,8 @@ export async function enviarRelatorios({ agora = new Date(), clienteId = null, e
         enviados++;
         logger.info(`[relatorios] Enviado: ${relatorio.tipo}${corrigido ? ' (corrigido)' : ''} ao cliente ${relatorio.cliente_id}`);
       } catch (err) {
+        // Sem modelo aprovado na Meta, espera: não conta como tentativa falha.
+        if (err.semModelo) { logger.info(`[relatorios] ${err.message}`); break; }
         logger.error(`[relatorios] ${relatorio.tipo} do cliente ${relatorio.cliente_id} falhou: ${err.message}`);
         await supabase.from('acomp_relatorios').upsert({
           ...registro, status: 'falhou', ultimo_erro: String(err.message).slice(0, 500),

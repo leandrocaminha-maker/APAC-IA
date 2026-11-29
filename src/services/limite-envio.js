@@ -114,7 +114,10 @@ export async function usadosHoje(agora = new Date(), { daRampa = false } = {}) {
     .select('id', { count: 'exact', head: true })
     .eq('direction', 'outbound')
     .gte('created_at', inicioDoDiaSP(agora).toISOString())
-    .or(daRampa ? AUTOMATICOS_DA_RAMPA : AUTOMATICOS);
+    .or(daRampa ? AUTOMATICOS_DA_RAMPA : AUTOMATICOS)
+    // O que saiu pelo número oficial (`acompanhamento/canal.js`) é de outra
+    // conta do WhatsApp: não gasta o teto deste número.
+    .or('metadata->>canal.is.null,metadata->>canal.neq.oficial');
 
   if (error) {
     logger.error('[limite] Não foi possível contar os envios de hoje:', error.message);

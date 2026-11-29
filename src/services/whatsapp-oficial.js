@@ -13,7 +13,7 @@
  */
 import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
-import { corpoDoModelo, corpoDoTexto } from './whatsapp-oficial-regras.js';
+import { corpoDaMidia, corpoDaReacao, corpoDoContato, corpoDoDocumento, corpoDoModelo, corpoDoTexto } from './whatsapp-oficial-regras.js';
 
 const cfg = () => config.whatsappOficial;
 
@@ -68,6 +68,73 @@ export function enviarTexto(telefone, texto) {
   return enviar(corpoDoTexto(telefone, texto), `texto (${String(texto).length} chars)`);
 }
 
+/**
+ * Sobe um arquivo à Meta e devolve o id dele, que vale 30 dias. É o que o
+ * envio de documento pede: a Cloud API não aceita o arquivo no corpo.
+ */
+export async function subirMidia({ base64, mimetype, nome }) {
+  if (!configurado()) throw new Error('API oficial não configurada (WA_OFICIAL_TOKEN e WA_OFICIAL_PHONE_ID)');
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', mimetype);
+  form.append('file', new Blob([Buffer.from(base64, 'base64')], { type: mimetype }), nome || 'arquivo');
+  const res = await fetch(`${cfg().graphUrl}/${cfg().versao}/${cfg().numeroId}/media`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${cfg().token}` },
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  });
+  const dados = await res.json().catch(() => ({}));
+  if (!res.ok || !dados.id) {
+    const e = dados?.error || {};
+    const erro = new Error(`Meta ${e.code ?? res.status}: ${e.error_data?.details || e.message || 'arquivo não aceito'}`);
+    erro.codigo = e.code ?? null;
+    throw erro;
+  }
+  return dados.id;
+}
+
+/** Documento (PDF) com legenda. Como o texto livre: só dentro da janela de 24 h. */
+export async function enviarDocumento(telefone, { base64, mimetype = 'application/pdf', nome, legenda = '' }) {
+  const midiaId = await subirMidia({ base64, mimetype, nome });
+  return enviar(corpoDoDocumento(telefone, { midiaId, nome, legenda }), `documento "${nome}"`);
+}
+
+/**
+ * Mídia de qualquer tipo (`image`, `video`, `document`, `audio`): com o
+ * `midiaId` de quem já subiu, ou com o base64, que sobe agora.
+ */
+export async function enviarMidia(telefone, tipo, { midiaId = null, base64, mimetype, nome, legenda = '' }) {
+  const id = midiaId ?? await subirMidia({ base64, mimetype, nome });
+  return enviar(corpoDaMidia(telefone, tipo, { midiaId: id, nome, legenda }), `${tipo}${nome ? ` "${nome}"` : ''}`);
+}
+
+/** Reage a uma mensagem que a pessoa mandou a este número. */
+export function enviarReacao(telefone, mensagemId, emoji) {
+  return enviar(corpoDaReacao(telefone, mensagemId, emoji), `reação ${emoji || '(retirada)'}`);
+}
+
+/**
+ * Baixa a mídia de uma mensagem RECEBIDA. A Meta dá o endereço pelo id, e
+ * ele vence em 5 minutos: pede e baixa na hora.
+ * @returns {Promise<{base64: string, mimetype: string}>}
+ */
+export async function baixarMidia(midiaId) {
+  const info = await graph(`/${midiaId}`);
+  if (!info?.url) throw new Error('a Meta não devolveu o endereço da mídia');
+  const res = await fetch(info.url, { headers: { Authorization: `Bearer ${cfg().token}` }, signal: AbortSignal.timeout(60_000) });
+  if (!res.ok) throw new Error(`mídia não baixada (HTTP ${res.status})`);
+  return {
+    base64: Buffer.from(await res.arrayBuffer()).toString('base64'),
+    mimetype: String(info.mime_type || res.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim(),
+  };
+}
+
+/** Um cartão de contato, para a pessoa salvar o número com um toque. Só dentro da janela. */
+export function enviarContato(telefone, { nome, numero }) {
+  return enviar(corpoDoContato(telefone, { nome, numero }), `contato "${nome}"`);
+}
+
 /** Como a Meta vê o número: nome de exibição, qualidade e limite. */
 export function infoDoNumero() {
   if (!cfg().numeroId) throw new Error('falta WA_OFICIAL_PHONE_ID');
@@ -78,8 +145,34 @@ export function infoDoNumero() {
 /** Os modelos da conta, com o estado e a categoria que a Meta deu a cada um. */
 export async function listarModelos() {
   if (!cfg().contaId) throw new Error('falta WA_OFICIAL_WABA_ID');
-  const r = await graph(`/${cfg().contaId}/message_templates?fields=name,status,category,language&limit=100`);
+  const r = await graph(`/${cfg().contaId}/message_templates?fields=name,status,category,language,rejected_reason&limit=200`);
   return r?.data || [];
+}
+
+/**
+ * A BIBLIOTECA de modelos da Meta: os prontos, já aprovados (utility e
+ * authentication), que se copiam para a conta sem passar pela análise.
+ * Os filtros são os da Graph API: `search` (texto), `topic`, `usecase`,
+ * `industry`, `language`. Devolve nome, categoria, tópico, caso de uso,
+ * corpo, campos e botões de cada um.
+ */
+export async function bibliotecaDeModelos({ busca = '', idioma = 'pt_BR', topico = '', uso = '', setor = '', limite = 200 } = {}) {
+  if (!cfg().contaId) throw new Error('falta WA_OFICIAL_WABA_ID');
+  const q = new URLSearchParams({ limit: String(limite) });
+  if (busca) q.set('search', busca);
+  if (idioma) q.set('language', idioma);
+  if (topico) q.set('topic', topico);
+  if (uso) q.set('usecase', uso);
+  if (setor) q.set('industry', setor);
+  const itens = [];
+  let caminho = `/message_template_library?${q}`;
+  for (let pagina = 0; caminho && pagina < 20; pagina++) {
+    const r = await graph(caminho);
+    itens.push(...(r?.data || []));
+    const depois = r?.paging?.next ? r.paging.cursors?.after : null;
+    caminho = depois ? `/message_template_library?${q}&after=${encodeURIComponent(depois)}` : null;
+  }
+  return itens;
 }
 
 /**
@@ -142,5 +235,5 @@ export function assinarAvisos() {
 }
 
 export const whatsappOficial = {
-  configurado, enviarModelo, enviarTexto, infoDoNumero, listarModelos, criarModelo, registrarNumero, assinarAvisos,
+  configurado, enviarModelo, enviarTexto, enviarDocumento, enviarMidia, enviarReacao, baixarMidia, enviarContato, subirMidia, infoDoNumero, listarModelos, bibliotecaDeModelos, criarModelo, registrarNumero, assinarAvisos,
 };

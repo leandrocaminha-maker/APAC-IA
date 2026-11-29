@@ -35,6 +35,8 @@ import { dentroDaJanela } from '../followup.js';
 import { estaSuprimido } from '../campanhas.js';
 import { limiteEnvio } from '../limite-envio.js';
 import { SENT_BY_REGUA } from './conversa.js';
+import { enviarAoAluno, envioAosAlunosPausado, peloOficial } from './canal.js';
+import { MODELOS } from './canal-regras.js';
 // "maria souza" → "Maria": o mesmo das mensagens da régua.
 import { primeiroNome } from './render.js';
 
@@ -169,7 +171,7 @@ let lembrando = false;
 
 /** Confere e manda os lembretes de amanhã. Chamado no ciclo dos encaminhamentos; nunca lança. Devolve quantos saíram. */
 export async function lembrarVesperaDosTestes(agora = new Date()) {
-  if (!config.acompanhamento.agendaTestes?.habilitado || config.acompanhamento.dryRun || lembrando) return 0;
+  if (!config.acompanhamento.agendaTestes?.habilitado || config.acompanhamento.dryRun || envioAosAlunosPausado() || lembrando) return 0;
   if (dentroDaJanela(agora).getTime() !== agora.getTime()) return 0;
   lembrando = true;
   try {
@@ -190,16 +192,16 @@ export async function lembrarVesperaDosTestes(agora = new Date()) {
     for (const { marcacao, inscricao, texto } of r.sair) {
       try {
         if (await estaSuprimido(inscricao.phone)) { r.marca.enviados[marcacao.id] = 'suprimido'; continue; }
-        const cota = await limiteEnvio.podeIniciarAcompanhamento();
-        if (!cota.ok) { logger.info(`[agenda-testes] Teto do número: ${cota.motivo}. O lembrete fica para o próximo ciclo.`); break; }
-        // Número Baileys não manda rajada.
-        if (saiu > 0) await esperar(20_000 + Math.random() * 20_000);
-        const resposta = await sendText(inscricao.phone, texto, { abertura: true });
-        const contato = await getOrCreateContact(inscricao.phone, null);
-        const conversa = await getOrCreateConversation(contato.id);
-        await saveMessage({
-          conversationId: conversa.id, contactId: contato.id, direction: 'outbound', content: texto,
-          contentType: 'text', sentBy: SENT_BY_REGUA, evolutionMsgId: resposta?.key?.id || null, status: 'sent',
+        if (!peloOficial()) {
+          const cota = await limiteEnvio.podeIniciarAcompanhamento();
+          if (!cota.ok) { logger.info(`[agenda-testes] Teto do número: ${cota.motivo}. O lembrete fica para o próximo ciclo.`); break; }
+          // Número Baileys não manda rajada.
+          if (saiu > 0) await esperar(20_000 + Math.random() * 20_000);
+        }
+        const nome = primeiroNome(marcacao.cliente_nome) || null;
+        await enviarAoAluno({
+          phone: inscricao.phone, texto, sentBy: SENT_BY_REGUA, abertura: true, nome,
+          pedido: nome ? { modelo: MODELOS.lembreteTestes, campos: [nome, horaCurta(marcacao.hora), primeiroNome(marcacao.professor_nome)] } : null,
           metadata: { acompanhamento: 'lembrete_testes', marcacao: marcacao.id, inicio: marcacao.inicio },
         });
         r.marca.enviados[marcacao.id] = 'enviado';
@@ -208,6 +210,7 @@ export async function lembrarVesperaDosTestes(agora = new Date()) {
         saiu++;
         logger.info(`[agenda-testes] Lembrete da véspera ao cliente ${marcacao.cliente_id}`);
       } catch (err) {
+        if (err.semModelo) { logger.info(`[agenda-testes] ${err.message}`); break; }
         logger.warn(`[agenda-testes] Lembrete ao cliente ${marcacao.cliente_id} não saiu:`, err.message);
       }
     }

@@ -66,6 +66,10 @@ export const config = {
     // este, e é ele que a mensagem de abertura cita para a pessoa conferir
     // que a pesquisa é mesmo da academia.
     numeroPrincipal: env('WHATSAPP_NUMERO_PRINCIPAL', '11 94071-5006'),
+    // O segundo número, o da API oficial: é por ele que o acompanhamento
+    // fala com o aluno quando ACOMPANHAMENTO_CANAL=oficial, e é o que vai no
+    // QR code do relatório do Prescrev.
+    numeroAcompanhamento: env('WHATSAPP_NUMERO_ACOMPANHAMENTO', '11 98222-6548'),
 
     // Intervalo (min) do vigia da sessão. 0 desliga.
     //
@@ -403,6 +407,30 @@ export const config = {
 
     // Ensaio por padrão: só deixa de ser quando alguém escrever false.
     dryRun: env('ACOMPANHAMENTO_DRY_RUN', 'true') !== 'false',
+
+    // Por qual número o acompanhamento fala COM O ALUNO (28/11/2026, decisão
+    // do responsável depois da terceira restrição do número principal):
+    //   evolution  o número principal, pela Evolution (como era)
+    //   oficial    o segundo número, pela API oficial da Meta — só vale com
+    //              as WA_OFICIAL_* preenchidas; sem elas, cai no principal.
+    // O que vai à EQUIPE (briefing, ponte, agendas) segue no principal.
+    canal: env('ACOMPANHAMENTO_CANAL', 'evolution').trim().toLowerCase(),
+
+    // Por qual número sai o que vai À EQUIPE (briefing, ponte, agendas, PA,
+    // gerência, retorno da aula): `oficial` passa tudo ao segundo número. É
+    // chave separada da do aluno para a equipe poder ir primeiro.
+    canalEquipe: env('EQUIPE_CANAL', 'evolution').trim().toLowerCase(),
+
+    // O informativo da mudança de número a quem JÁ ativou o acompanhamento
+    // (`informativo-alunos.js`): uma vez a cada inscrição ativa, na janela
+    // de contato. Nasce DESLIGADO, e só roda com o canal do aluno no oficial.
+    informativoAlunos: env('ACOMPANHAMENTO_INFORMATIVO_ALUNOS', 'false') === 'true',
+
+    // PAUSA do que a máquina manda ao aluno por iniciativa própria: régua,
+    // relatório, convite e lembrete de encontro, lembrete dos testes. Com
+    // false nada disso sai, por nenhum dos dois números. Responder a quem
+    // escreveu (ATIVAR, a Leia) e os avisos à equipe continuam.
+    envioAlunos: env('ACOMPANHAMENTO_ENVIO_ALUNOS', 'true') !== 'false',
 
     // Intervalo em que o worker confere se o ensaio do dia já rodou. 0 desliga.
     minutos: parseInt(env('ACOMPANHAMENTO_MINUTOS', '30'), 10),

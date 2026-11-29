@@ -31,10 +31,24 @@
  *       Liga os avisos da conta ao app (pede WA_OFICIAL_WABA_ID). Só é
  *       preciso em conta nova; a de teste já vem ligada.
  *
+ *   npm run oficial -- biblioteca [busca]
+ *       Os modelos PRONTOS da Meta (já aprovados), em pt_BR, com o texto de
+ *       cada um. Com a busca, só os que a Meta acha para ela.
+ *
+ *   npm run oficial -- catalogo
+ *       Os modelos do acompanhamento (`acompanhamento/canal-regras.js`): o
+ *       texto com os exemplos, o que a Meta recusaria e o estado na conta.
+ *
+ *   npm run oficial -- submeter
+ *       Manda à aprovação da Meta os modelos do catálogo que ainda não estão
+ *       na conta, como UTILITY. A categoria final quem dá é ela: confira
+ *       depois com `modelos`.
+ *
  * Com o número de teste da Meta, o telefone tem de estar na lista de
  * destinatários da tela "Configuração da API" (até 5).
  */
 import { whatsappOficial } from '../src/services/whatsapp-oficial.js';
+import { IDIOMA, MODELOS, problemasDoModelo, textoDoModelo } from '../src/services/acompanhamento/canal-regras.js';
 
 const [comando = 'status', ...args] = process.argv.slice(2);
 
@@ -65,7 +79,56 @@ async function texto() {
 async function modelos() {
   const lista = await whatsappOficial.listarModelos();
   if (!lista.length) return console.log('Nenhum modelo na conta.');
-  for (const m of lista) console.log(`${m.status.padEnd(10)} ${m.category.padEnd(14)} ${m.language.padEnd(6)} ${m.name}`);
+  for (const m of lista) {
+    const motivo = m.rejected_reason && m.rejected_reason !== 'NONE' ? `  (${m.rejected_reason})` : '';
+    console.log(`${m.status.padEnd(10)} ${m.category.padEnd(14)} ${m.language.padEnd(6)} ${m.name}${motivo}`);
+  }
+}
+
+async function biblioteca() {
+  const lista = await whatsappOficial.bibliotecaDeModelos({ busca: args.join(' ') });
+  if (!lista.length) return console.log('Nada na biblioteca para essa busca.');
+  for (const m of lista) {
+    console.log(`\n${m.name}  [${m.category} · ${m.topic} / ${m.usecase}]`);
+    if (m.header) console.log(`  cabeçalho: ${m.header}`);
+    console.log(`  ${String(m.body).replace(/\n/g, ' ⏎ ')}`);
+    if (m.buttons?.length) console.log(`  botões: ${m.buttons.map(b => `${b.type}:${b.text ?? ''}`).join(' | ')}`);
+  }
+  console.log(`\n${lista.length} modelo(s).`);
+}
+
+/** O estado de cada modelo do catálogo na conta: nome → { status, category }. */
+async function naConta() {
+  const lista = await whatsappOficial.listarModelos();
+  return new Map(lista.filter(m => m.language === IDIOMA).map(m => [m.name, m]));
+}
+
+async function catalogo() {
+  const conta = await naConta().catch(() => new Map());
+  for (const m of Object.values(MODELOS)) {
+    const c = conta.get(m.nome);
+    console.log(`\n${m.nome}  [${m.completo ? 'é a mensagem' : 'aviso: o conteúdo segue no toque'}]  ${c ? `${c.status} · ${c.category}` : 'não submetido'}`);
+    console.log(`  ${textoDoModelo(m, m.exemplos)}`);
+    console.log(`  botões: ${m.botoes.join(' | ')}`);
+    for (const p of problemasDoModelo(m)) console.log(`  ✗ ${p}`);
+  }
+}
+
+async function submeter() {
+  const conta = await naConta();
+  for (const m of Object.values(MODELOS)) {
+    if (conta.has(m.nome)) { console.log(`já na conta   ${m.nome} (${conta.get(m.nome).status})`); continue; }
+    const problemas = problemasDoModelo(m);
+    if (problemas.length) { console.log(`NÃO enviado   ${m.nome}: ${problemas.join('; ')}`); continue; }
+    try {
+      const r = await whatsappOficial.criarModelo({
+        nome: m.nome, categoria: 'UTILITY', idioma: IDIOMA, corpo: m.corpo, exemplos: m.exemplos, botoes: m.botoes,
+      });
+      console.log(`submetido     ${m.nome} → ${r.status ?? '?'} · ${r.category ?? '?'} (id ${r.id ?? '?'})`);
+    } catch (err) {
+      console.log(`recusado      ${m.nome}: ${err.message}`);
+    }
+  }
 }
 
 async function registrar() {
@@ -78,10 +141,10 @@ async function assinar() {
   console.log('Avisos da conta ligados ao app: o webhook passa a receber deste número.');
 }
 
-const comandos = { status, modelo, texto, modelos, registrar, assinar };
+const comandos = { status, modelo, texto, modelos, registrar, assinar, biblioteca, catalogo, submeter };
 
 if (!comandos[comando]) {
-  console.error(`Comando desconhecido: "${comando}". Use status, modelo, texto, modelos, registrar ou assinar.`);
+  console.error(`Comando desconhecido: "${comando}". Use status, modelo, texto, modelos, biblioteca, catalogo, submeter, registrar ou assinar.`);
   process.exit(1);
 }
 

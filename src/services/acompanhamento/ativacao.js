@@ -29,8 +29,10 @@
  */
 import { supabase } from '../../lib/supabase.js';
 import { logger } from '../../lib/logger.js';
-import { sendText } from '../evolution.js';
-import { getOrCreateContact, getOrCreateConversation, saveMessage } from '../contacts.js';
+import { config } from '../../config.js';
+import { getOrCreateContact } from '../contacts.js';
+import { enviarAoAluno, peloOficial as canalOficialAtivo } from './canal.js';
+import { MODELOS } from './canal-regras.js';
 import { buscarFichas } from './prescrev.js';
 import { primeiroNome } from './render.js';
 import { TEXTOS_ATIVACAO, lerComandoAtivar, mesmoNumero, textoDoAceite } from './comandos.js';
@@ -77,8 +79,10 @@ async function fichaPeloCodigo(codigo) {
 }
 
 /** O aceite deste aluno. */
-export function aceiteDaFicha(ficha) {
+export function aceiteDaFicha(ficha, { peloOficial = false } = {}) {
   return textoDoAceite({
+    // Pelo número novo, o aceite pede para salvá-lo (28/11/2026).
+    numeroNovo: peloOficial ? { atendimento: config.whatsapp.numeroPrincipal } : null,
     nome: ficha.aluno?.primeiro_nome ?? null,
     professor: primeiroNome(ficha.marcadores?.professor ?? ficha.professor?.nome ?? '') || null,
     cadenciaDias: ficha.trilha?.cadencia_dias ?? null,
@@ -115,7 +119,7 @@ async function virarAluno(contactId) {
  * A porta do ATIVAR no webhook. Devolve true quando a mensagem é dela.
  * `responder(texto, sentBy)` manda e grava.
  */
-export async function tratarAtivacao({ phone, contact, content, responder }) {
+export async function tratarAtivacao({ phone, contact, content, responder, peloOficial = false, aoAtivar = null }) {
   const codigo = lerComandoAtivar(content);
   if (codigo === null) return false;
   if (bloqueado(phone)) return true; // calado, para não ensinar a tentar
@@ -144,7 +148,7 @@ export async function tratarAtivacao({ phone, contact, content, responder }) {
     await supabase.from('acomp_inscricoes').update({
       status: 'ativa', pausado_ate: null, historico: [...(doNumero.historico ?? []), evento('retomado', 'ATIVAR de novo')],
     }).eq('id', doNumero.id);
-    await responder(aceiteDaFicha(ficha), SENT_BY_ACEITE);
+    await responder(aceiteDaFicha(ficha, { peloOficial }), SENT_BY_ACEITE);
     relatorioDaAtivacao(ficha.cliente_id);
     logger.info(`[ativacao] ${ficha.aluno?.primeiro_nome}: acompanhamento retomado`);
     return true;
@@ -168,7 +172,8 @@ export async function tratarAtivacao({ phone, contact, content, responder }) {
 
   if (doCadastro) {
     await virarAluno(contact?.id);
-    await responder(aceiteDaFicha(ficha), SENT_BY_ACEITE);
+    await responder(aceiteDaFicha(ficha, { peloOficial }), SENT_BY_ACEITE);
+    if (aoAtivar) await aoAtivar();
     relatorioDaAtivacao(ficha.cliente_id);
     logger.info(`[ativacao] ${ficha.aluno?.primeiro_nome}: acompanhamento ativo`);
   } else {
@@ -222,12 +227,12 @@ export async function confirmar(inscricaoId, por) {
 
   const contato = await getOrCreateContact(inscricao.phone, copia.ficha.aluno?.primeiro_nome ?? null);
   await virarAluno(contato.id);
-  const conversa = await getOrCreateConversation(contato.id);
-  const texto = aceiteDaFicha(copia.ficha);
-  const r = await sendText(inscricao.phone, texto);
-  await saveMessage({
-    conversationId: conversa.id, contactId: contato.id, direction: 'outbound', content: texto, contentType: 'text',
-    sentBy: SENT_BY_ACEITE, evolutionMsgId: r?.key?.id || null, status: 'sent', metadata: { acompanhamento: 'aceite' },
+  // O ATIVAR pode ter chegado há mais de 24 h: pelo número oficial, o aceite
+  // sai pelo aviso "a equipe confirmou o seu número" e segue no toque.
+  const nome = copia.ficha.aluno?.primeiro_nome ?? null;
+  await enviarAoAluno({
+    phone: inscricao.phone, texto: aceiteDaFicha(copia.ficha, { peloOficial: canalOficialAtivo() }), sentBy: SENT_BY_ACEITE, nome,
+    pedido: nome ? { modelo: MODELOS.ativacao, campos: [nome] } : null, metadata: { acompanhamento: 'aceite' },
   });
   logger.info(`[ativacao] ${copia.ficha.aluno?.primeiro_nome}: número confirmado por ${por}`);
 }

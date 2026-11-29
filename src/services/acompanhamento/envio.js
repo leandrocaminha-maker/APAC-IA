@@ -29,12 +29,29 @@
 import { config } from '../../config.js';
 import { logger } from '../../lib/logger.js';
 import { supabase } from '../../lib/supabase.js';
-import { sendText } from '../evolution.js';
-import { getOrCreateContact, getOrCreateConversation, saveMessage } from '../contacts.js';
 import { dentroDaJanela } from '../followup.js';
 import { estaSuprimido, hojeSP } from '../campanhas.js';
 import { limiteEnvio } from '../limite-envio.js';
 import { SENT_BY_REGUA } from './conversa.js';
+import { enviarAoAluno, envioAosAlunosPausado, peloOficial } from './canal.js';
+import { MODELOS } from './canal-regras.js';
+
+const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/**
+ * O modelo da Meta que serve a esta situação fora da janela de 24 h, quando
+ * há um que É a mensagem (PURO). As demais — rotina, incentivo, ausência —
+ * saem pelo aviso com botão, e o texto da régua segue quando a pessoa toca.
+ */
+export function pedidoDaSituacao(situacao, ficha) {
+  const nome = ficha?.aluno?.primeiro_nome ?? null;
+  if (!nome) return null;
+  if (situacao === 'reavaliacao' && ficha.proxima_avaliacao) {
+    return { modelo: MODELOS.reavaliacao, campos: [nome, ddmm(ficha.proxima_avaliacao)] };
+  }
+  if (situacao === 'resultado_reavaliacao') return { modelo: MODELOS.resultado, campos: [nome] };
+  return null;
+}
 
 const DIA_MS = 86_400_000;
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
@@ -56,7 +73,8 @@ async function lerMundo(disparo, agora) {
   const { data: inscricao } = await supabase.from('acomp_inscricoes').select('*')
     .eq('cliente_id', disparo.cliente_id).in('status', ['ativa', 'pausada']).maybeSingle();
   if (!inscricao) return { inscricao: null };
-  const [{ data: contato }, { data: aberto }, suprimido] = await Promise.all([
+  const [{ data: copia }, { data: contato }, { data: aberto }, suprimido] = await Promise.all([
+    supabase.from('acomp_fichas').select('ficha').eq('cliente_id', disparo.cliente_id).maybeSingle(),
     supabase.from('wa_contacts').select('id').eq('phone', inscricao.phone).maybeSingle(),
     supabase.from('acomp_encaminhamentos').select('id').eq('cliente_id', disparo.cliente_id)
       .in('status', ['aguardando', 'na_fila']).limit(1).maybeSingle(),
@@ -73,7 +91,7 @@ async function lerMundo(disparo, agora) {
     conversaHumana = !!humana;
     escreveuEm24h = !!escreveu;
   }
-  return { inscricao, suprimido, conversaHumana, escreveuEm24h, encaminhamentoAberto: !!aberto };
+  return { inscricao, ficha: copia?.ficha ?? null, suprimido, conversaHumana, escreveuEm24h, encaminhamentoAberto: !!aberto };
 }
 
 async function marcar(disparo, status, motivo = null) {
@@ -87,7 +105,7 @@ async function marcar(disparo, status, motivo = null) {
  * @returns {Promise<number>} quantas saíram
  */
 export async function enviarDisparos({ agora = new Date() } = {}) {
-  if (config.acompanhamento.dryRun) return 0;
+  if (config.acompanhamento.dryRun || envioAosAlunosPausado()) return 0;
   const hoje = hojeSP(agora);
 
   // O que ficou pendente de um dia que passou não sai mais: a rodada de hoje decide de novo.
@@ -124,27 +142,29 @@ export async function enviarDisparos({ agora = new Date() } = {}) {
       // pendente e sai no ciclo em que couber, no mesmo dia. Até 16/11/2026
       // era cancelado, e a mensagem do dia se perdia quando o número caía.
       // O que o dia não comportar, a limpeza do dia seguinte cancela (acima).
-      const cota = await limiteEnvio.podeIniciarAcompanhamento();
-      if (!cota.ok) {
-        logger.info(`[acompanhamento] Teto do número: ${cota.motivo}. Os disparos esperam o próximo ciclo.`);
-        break;
+      // O teto e o espaçamento são do número principal (Baileys). Pelo
+      // número oficial o limite é o da Meta, e não há rajada a evitar.
+      if (!peloOficial()) {
+        const cota = await limiteEnvio.podeIniciarAcompanhamento();
+        if (!cota.ok) {
+          logger.info(`[acompanhamento] Teto do número: ${cota.motivo}. Os disparos esperam o próximo ciclo.`);
+          break;
+        }
+        if (enviados > 0) await esperar(20_000 + Math.random() * 20_000);
       }
-
-      if (enviados > 0) await esperar(20_000 + Math.random() * 20_000);
-      const { inscricao } = mundo;
-      const contato = await getOrCreateContact(inscricao.phone, null);
-      const conversa = await getOrCreateConversation(contato.id);
-      const r = await sendText(inscricao.phone, disparo.texto, { abertura: true });
-      await saveMessage({
-        conversationId: conversa.id, contactId: contato.id, direction: 'outbound', content: disparo.texto,
-        contentType: 'text', sentBy: SENT_BY_REGUA, evolutionMsgId: r?.key?.id || null, status: 'sent',
+      const { inscricao, ficha } = mundo;
+      const r = await enviarAoAluno({
+        phone: inscricao.phone, texto: disparo.texto, sentBy: SENT_BY_REGUA, abertura: true,
+        nome: ficha?.aluno?.primeiro_nome ?? null, pedido: pedidoDaSituacao(disparo.situacao, ficha),
         metadata: { acompanhamento: 'regua', disparo: disparo.id, situacao: disparo.situacao, modelo: disparo.modelo_id },
       });
       await marcar(disparo, 'enviado');
       enviados++;
       enviadosHoje++;
-      logger.info(`[acompanhamento] Enviada: ${disparo.situacao} para o cliente ${disparo.cliente_id}`);
+      logger.info(`[acompanhamento] Enviada (${r.canal}, ${r.forma}): ${disparo.situacao} para o cliente ${disparo.cliente_id}`);
     } catch (err) {
+      // Sem modelo aprovado na Meta, ESPERA: o disparo segue pendente.
+      if (err.semModelo) { logger.info(`[acompanhamento] ${err.message}`); break; }
       logger.error(`[acompanhamento] Disparo ${disparo.id} falhou: ${err.message}`);
       await marcar(disparo, 'falhou', `Falha no envio: ${err.message}`).catch(() => {});
     }

@@ -23,6 +23,8 @@
  * derrubar o atendimento por causa de um serviço de transcrição fora do ar.
  */
 import { config } from '../config.js';
+import { whatsappOficial } from './whatsapp-oficial.js';
+import { supabase } from '../lib/supabase.js';
 import { logger } from '../lib/logger.js';
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
@@ -40,6 +42,21 @@ const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
  */
 export async function baixarMidia(evolutionMsgId) {
   if (!evolutionMsgId) return null;
+
+  // Mensagem que chegou pelo número oficial (id da Meta): a mídia vem de lá,
+  // pelo id guardado na mensagem (`entrada-oficial.js`).
+  if (String(evolutionMsgId).startsWith('wamid.')) {
+    try {
+      const { data } = await supabase.from('wa_messages').select('metadata').eq('evolution_msg_id', evolutionMsgId).limit(1).maybeSingle();
+      const midiaId = data?.metadata?.midia_id;
+      if (!midiaId) return null;
+      const m = await whatsappOficial.baixarMidia(midiaId);
+      return { ...m, fileName: `${midiaId}.${m.mimetype.split('/')[1] || 'bin'}` };
+    } catch (err) {
+      logger.warn(`[transcricao] Falha ao baixar mídia da Meta ${evolutionMsgId}: ${err.message}`);
+      return null;
+    }
+  }
 
   const url = `${config.evolution.url}/chat/getBase64FromMediaMessage/${config.evolution.instance}`;
 

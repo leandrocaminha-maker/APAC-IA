@@ -32,6 +32,8 @@ import { logger } from '../../lib/logger.js';
 import { carimbarMarcador, lerMarcador } from '../controle.js';
 import { sendText } from '../evolution.js';
 import { getOrCreateContact, getOrCreateConversation, saveMessage } from '../contacts.js';
+import { enviarAoAluno, envioAosAlunosPausado, peloOficial } from './canal.js';
+import { MODELOS } from './canal-regras.js';
 import {
   buscarAgendaDeEncontros, buscarConvitesDeEncontro, buscarVagasDeEncontro, desmarcarEncontroNoPrescrev,
   marcarEncontroNoPrescrev, registrarSessaoDoEncontro,
@@ -165,12 +167,29 @@ export function convitesQueSaem({ convites, marca, ativas, agora }) {
 }
 
 const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+
+async function primeiroNomeDoCliente(clienteId) {
+  const { data } = await supabase.from('acomp_fichas').select('ficha').eq('cliente_id', clienteId).maybeSingle();
+  return data?.ficha?.aluno?.primeiro_nome ?? null;
+}
+
+/** O modelo da Meta para o convite, com a primeira sugestão de horário. PURA. */
+export function pedidoDoConvite(convite, nome) {
+  const s = convite?.sugestoes?.[0];
+  if (!nome || !s?.dia || !s?.hora) return null;
+  const semana = SEMANA_LONGA[new Date(`${s.dia}T12:00:00Z`).getUTCDay()];
+  return { modelo: MODELOS.conviteEncontro, campos: [
+    nome, primeiroNome(convite.professor_nome), `${semana}, ${s.dia.slice(8, 10)}/${s.dia.slice(5, 7)}`,
+    horaCurta(s.hora), ATIVIDADE[s.modalidade] ?? s.modalidade ?? '',
+  ] };
+}
+
 let consultadoEm = 0;
 let convidando = false;
 
 /** Manda o convite aos alunos da vez. Chamado no ciclo dos encaminhamentos; nunca lança. Devolve quantos saíram. */
 export async function convidarParaEncontros(agora = new Date()) {
-  if (!habilitado() || config.acompanhamento.dryRun || convidando) return 0;
+  if (!habilitado() || config.acompanhamento.dryRun || envioAosAlunosPausado() || convidando) return 0;
   if (dentroDaJanela(agora).getTime() !== agora.getTime()) return 0;
   if (Date.now() - consultadoEm < INTERVALO_CONVITES_MS) return 0;
   convidando = true;
@@ -191,15 +210,15 @@ export async function convidarParaEncontros(agora = new Date()) {
       const chave = `${convite.cliente_id}|${convite.semana}`;
       try {
         if (await estaSuprimido(inscricao.phone)) { r.marca.enviados[chave] = { em: new Date().toISOString(), estado: 'suprimido' }; continue; }
-        const cota = await limiteEnvio.podeIniciarAcompanhamento();
-        if (!cota.ok) { logger.info(`[encontros] Teto do número: ${cota.motivo}. O convite fica para o próximo ciclo.`); consultadoEm = 0; break; }
-        if (saiu > 0) await esperar(20_000 + Math.random() * 20_000);
-        const resposta = await sendText(inscricao.phone, convite.texto, { abertura: true });
-        const contato = await getOrCreateContact(inscricao.phone, null);
-        const conversa = await getOrCreateConversation(contato.id);
-        await saveMessage({
-          conversationId: conversa.id, contactId: contato.id, direction: 'outbound', content: convite.texto,
-          contentType: 'text', sentBy: SENT_BY_REGUA, evolutionMsgId: resposta?.key?.id || null, status: 'sent',
+        if (!peloOficial()) {
+          const cota = await limiteEnvio.podeIniciarAcompanhamento();
+          if (!cota.ok) { logger.info(`[encontros] Teto do número: ${cota.motivo}. O convite fica para o próximo ciclo.`); consultadoEm = 0; break; }
+          if (saiu > 0) await esperar(20_000 + Math.random() * 20_000);
+        }
+        const nome = await primeiroNomeDoCliente(convite.cliente_id);
+        await enviarAoAluno({
+          phone: inscricao.phone, texto: convite.texto, sentBy: SENT_BY_REGUA, abertura: true, nome,
+          pedido: pedidoDoConvite(convite, nome),
           metadata: { acompanhamento: 'convite_encontro', cliente: convite.cliente_id, semana: convite.semana, sugestoes: convite.sugestoes },
         });
         r.marca.enviados[chave] = { em: new Date().toISOString(), estado: 'enviado' };
@@ -207,6 +226,7 @@ export async function convidarParaEncontros(agora = new Date()) {
         saiu++;
         logger.info(`[encontros] Convite do encontro (semana ${convite.semana}) ao cliente ${convite.cliente_id}`);
       } catch (err) {
+        if (err.semModelo) { logger.info(`[encontros] ${err.message}`); consultadoEm = 0; break; }
         logger.warn(`[encontros] Convite ao cliente ${convite.cliente_id} não saiu:`, err.message);
       }
     }
@@ -355,7 +375,7 @@ let lembrando = false;
 
 /** Confere e manda os lembretes de amanhã. Chamado no ciclo dos encaminhamentos; nunca lança. */
 export async function lembrarVesperaDosEncontros(agora = new Date()) {
-  if (!habilitado() || config.acompanhamento.dryRun || lembrando) return 0;
+  if (!habilitado() || config.acompanhamento.dryRun || envioAosAlunosPausado() || lembrando) return 0;
   if (dentroDaJanela(agora).getTime() !== agora.getTime()) return 0;
   lembrando = true;
   try {
@@ -373,21 +393,24 @@ export async function lembrarVesperaDosEncontros(agora = new Date()) {
     for (const { marcacao, inscricao, texto } of r.sair) {
       try {
         if (await estaSuprimido(inscricao.phone)) { r.marca.enviados[marcacao.id] = 'suprimido'; continue; }
-        const cota = await limiteEnvio.podeIniciarAcompanhamento();
-        if (!cota.ok) { logger.info(`[encontros] Teto do número: ${cota.motivo}. O lembrete fica para o próximo ciclo.`); break; }
-        if (saiu > 0) await esperar(20_000 + Math.random() * 20_000);
-        const resposta = await sendText(inscricao.phone, texto, { abertura: true });
-        const contato = await getOrCreateContact(inscricao.phone, null);
-        const conversa = await getOrCreateConversation(contato.id);
-        await saveMessage({
-          conversationId: conversa.id, contactId: contato.id, direction: 'outbound', content: texto,
-          contentType: 'text', sentBy: SENT_BY_REGUA, evolutionMsgId: resposta?.key?.id || null, status: 'sent',
+        if (!peloOficial()) {
+          const cota = await limiteEnvio.podeIniciarAcompanhamento();
+          if (!cota.ok) { logger.info(`[encontros] Teto do número: ${cota.motivo}. O lembrete fica para o próximo ciclo.`); break; }
+          if (saiu > 0) await esperar(20_000 + Math.random() * 20_000);
+        }
+        const nome = primeiroNome(marcacao.cliente_nome) || null;
+        await enviarAoAluno({
+          phone: inscricao.phone, texto, sentBy: SENT_BY_REGUA, abertura: true, nome,
+          pedido: nome ? { modelo: MODELOS.lembreteEncontro, campos: [
+            nome, horaCurta(marcacao.hora), primeiroNome(marcacao.professor_nome), ATIVIDADE[marcacao.modalidade] ?? marcacao.modalidade,
+          ] } : null,
           metadata: { acompanhamento: 'lembrete_encontro', marcacao: marcacao.id, inicio: marcacao.inicio },
         });
         r.marca.enviados[marcacao.id] = 'enviado';
         await carimbarMarcador(MARCA_VESPERA, r.marca);
         saiu++;
       } catch (err) {
+        if (err.semModelo) { logger.info(`[encontros] ${err.message}`); break; }
         logger.warn(`[encontros] Lembrete ao cliente ${marcacao.cliente_id} não saiu:`, err.message);
       }
     }

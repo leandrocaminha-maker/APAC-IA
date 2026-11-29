@@ -7,6 +7,8 @@
 import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { criarPista } from '../lib/pista-envio.js';
+import { enviarRoteado } from './acompanhamento/canal.js';
+import { whatsappOficial } from './whatsapp-oficial.js';
 
 const { url, apiKey, instance } = config.evolution;
 
@@ -277,6 +279,12 @@ export function tempoDeDigitacao(texto) {
  * @returns {Promise<object>} Resposta da Evolution API
  */
 export async function sendText(phone, text, { delayMs, instancia = instance, prioridade, abertura = false } = {}) {
+  // Equipe e aluno do acompanhamento saem pelo número oficial (28/11/2026,
+  // `acompanhamento/canal.js`). O número alternativo não entra nisso.
+  if (instancia === instance) {
+    const peloOficial = await enviarRoteado(phone, { texto: text });
+    if (peloOficial) return peloOficial;
+  }
   const number = normalizePhone(phone);
   const delay = delayMs ?? tempoDeDigitacao(text);
 
@@ -355,6 +363,8 @@ export async function sendMedia(phone, mediaUrl, caption = '', mediatype = 'imag
  * @param {{ base64: string, mimetype: string, fileName?: string, caption?: string, mediatype: 'image'|'video'|'document' }} m
  */
 export async function sendMediaBase64(phone, { base64, mimetype, fileName, caption = '', mediatype }, { abertura = false } = {}) {
+  const peloOficial = await enviarRoteado(phone, { texto: caption, midia: { tipo: mediatype, base64, mimetype, nome: fileName } });
+  if (peloOficial) return peloOficial;
   const number = normalizePhone(phone);
   return enviarPelaPista({
     instancia: instance,
@@ -372,6 +382,11 @@ export async function sendMediaBase64(phone, { base64, mimetype, fileName, capti
  * @param {string} audio  base64 ou URL
  */
 export async function sendAudio(phone, audio) {
+  // Só o base64 vai pelo oficial: endereço de arquivo segue como era.
+  if (!/^https?:/i.test(String(audio))) {
+    const peloOficial = await enviarRoteado(phone, { midia: { tipo: 'audio', base64: audio, mimetype: 'audio/ogg', nome: 'audio.ogg' } });
+    if (peloOficial) return peloOficial;
+  }
   const number = normalizePhone(phone);
   return enviarPelaPista({
     instancia: instance,
@@ -388,6 +403,10 @@ export async function sendAudio(phone, audio) {
  * @param {string} reaction  um emoji; '' tira a reação
  */
 export async function sendReaction({ remoteJid, id, fromMe = false }, reaction) {
+  // A mensagem que chegou pelo número oficial tem id da Meta: a reação vai por lá.
+  if (String(id).startsWith('wamid.')) {
+    return whatsappOficial.enviarReacao(String(remoteJid).replace(/@.*$/, ''), id, reaction);
+  }
   return evoFetch(`/message/sendReaction/${instance}`, {
     method: 'POST',
     body: JSON.stringify({ key: { remoteJid, fromMe, id }, reaction }),

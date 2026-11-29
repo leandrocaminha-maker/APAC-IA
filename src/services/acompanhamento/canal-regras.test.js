@@ -1,0 +1,146 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BOTAO, MODELOS, ehToqueDeLiberar, ehToqueQueSoConfirma, formaDoEnvio, grafiasDoNumero, janelaAberta,
+  problemasDoModelo, retidoVale, textoDoModelo,
+} from './canal-regras.js';
+import { ehPedidoDePausa } from './conversa.js';
+import { textoDoAceite } from './comandos.js';
+import { pedidoDaSituacao } from './envio.js';
+import { pedidoDoConvite } from './encontros.js';
+import { assuntoDoAviso } from './canal-regras.js';
+import { quemRecebe } from './informativo-alunos.js';
+
+test('o assunto do aviso à equipe: a primeira linha, limpa e curta', () => {
+  assert.equal(assuntoDoAviso('*Agenda de testes de hoje* 📋\n• 9h · Ana'), 'Agenda de testes de hoje');
+  assert.equal(assuntoDoAviso('\n\n⚠️ Dor ou lesão: Fernanda\nresumo'), 'Dor ou lesão: Fernanda');
+  assert.equal(assuntoDoAviso(''), 'mensagem da equipe');
+  const longo = assuntoDoAviso('x'.repeat(200));
+  assert.ok(longo.length <= 60 && !/\n|\t/.test(longo));
+});
+
+test('o informativo da mudança: uma vez por inscrição, só com nome, em lotes', () => {
+  const ativas = [{ cliente_id: 'a', phone: '1' }, { cliente_id: 'b', phone: '2' }, { cliente_id: 'c', phone: '3' }, { cliente_id: 'd', phone: '4' }];
+  const nomes = new Map([['a', 'Ana'], ['b', 'Bia'], ['c', null], ['d', 'Dani']]);
+  assert.deepEqual(quemRecebe(ativas, { a: '2026-11-30' }, nomes).map(p => p.cliente_id), ['b', 'd']);
+  assert.deepEqual(quemRecebe(ativas, {}, nomes, 1).map(p => p.nome), ['Ana']);
+});
+
+
+const agora = new Date('2026-11-30T15:00:00Z');
+const haHoras = (h) => new Date(agora.getTime() - h * 3_600_000).toISOString();
+
+test('todo modelo do catálogo passa nas regras da Meta, com nome único', () => {
+  const nomes = new Set();
+  for (const m of Object.values(MODELOS)) {
+    assert.deepEqual(problemasDoModelo(m), [], m.nome);
+    assert.ok(!nomes.has(m.nome), `nome repetido: ${m.nome}`);
+    nomes.add(m.nome);
+    // Com os exemplos, nenhum campo sobra cru.
+    assert.ok(!/\{\{/.test(textoDoModelo(m, m.exemplos)), m.nome);
+  }
+});
+
+test('as regras acusam o que a Meta recusa', () => {
+  const base = { nome: 'x_1', corpo: 'Oi, {{1}}! Tudo certo por aqui com você.', campos: ['nome'], exemplos: ['Ana'], botoes: [] };
+  assert.deepEqual(problemasDoModelo(base), []);
+  assert.ok(problemasDoModelo({ ...base, corpo: '{{1}}, oi! Tudo certo por aqui.' }).length, 'começa com campo');
+  assert.ok(problemasDoModelo({ ...base, corpo: 'Tudo certo por aqui, viu {{1}}' }).length, 'termina com campo');
+  assert.ok(problemasDoModelo({ ...base, exemplos: [] }).length, 'sem exemplo');
+  assert.ok(problemasDoModelo({ ...base, botoes: ['Um botão com texto comprido demais'] }).length, 'botão longo');
+  assert.ok(problemasDoModelo({ ...base, nome: 'Com Maiúscula' }).length, 'nome');
+});
+
+test('o botão de pausar é lido como o pedido de pausa', () => {
+  assert.equal(ehPedidoDePausa(BOTAO.pausar), true);
+});
+
+test('a janela de 24 h fecha com folga', () => {
+  assert.equal(janelaAberta(null, agora), false);
+  assert.equal(janelaAberta(haHoras(1), agora), true);
+  assert.equal(janelaAberta(haHoras(23), agora), true);
+  assert.equal(janelaAberta(haHoras(23.9), agora), false, 'a 6 min do fim já não arrisca');
+  assert.equal(janelaAberta(haHoras(30), agora), false);
+});
+
+test('a forma do envio: livre na janela; modelo completo; aviso; espera', () => {
+  const todos = new Set(Object.values(MODELOS).map(m => m.nome));
+  const lembrete = { modelo: MODELOS.lembreteTestes, campos: ['Ana', '18h30', 'Rafael'] };
+
+  assert.equal(formaDoEnvio({ aberta: true, pedido: lembrete, aprovados: todos, nome: 'Ana' }).forma, 'livre');
+
+  const m = formaDoEnvio({ aberta: false, pedido: lembrete, aprovados: todos, nome: 'Ana' });
+  assert.equal(m.forma, 'modelo');
+  assert.equal(m.modelo.nome, MODELOS.lembreteTestes.nome);
+
+  // Sem pedido (a rotina da régua): o aviso, com o nome.
+  const a = formaDoEnvio({ aberta: false, pedido: null, aprovados: todos, nome: 'Ana' });
+  assert.equal(a.forma, 'aviso');
+  assert.deepEqual(a.campos, ['Ana']);
+
+  // O modelo pedido ainda não foi aprovado: cai no aviso.
+  const soAviso = new Set([MODELOS.aviso.nome]);
+  assert.equal(formaDoEnvio({ aberta: false, pedido: lembrete, aprovados: soAviso, nome: 'Ana' }).modelo.nome, MODELOS.aviso.nome);
+
+  // Campo vazio (professor sem nome): não sai modelo com buraco.
+  const furado = { modelo: MODELOS.lembreteTestes, campos: ['Ana', '18h30', ''] };
+  assert.equal(formaDoEnvio({ aberta: false, pedido: furado, aprovados: todos, nome: 'Ana' }).modelo.nome, MODELOS.aviso.nome);
+
+  // O relatório é aviso próprio: o PDF fica retido.
+  const rel = formaDoEnvio({ aberta: false, pedido: { modelo: MODELOS.relatorio, campos: ['Ana', 'relatório inicial'] }, aprovados: todos, nome: 'Ana' });
+  assert.equal(rel.forma, 'aviso');
+  assert.equal(rel.modelo.nome, MODELOS.relatorio.nome);
+
+  // Nada aprovado: o envio espera.
+  assert.equal(formaDoEnvio({ aberta: false, pedido: lembrete, aprovados: new Set(), nome: 'Ana' }).forma, null);
+});
+
+test('o retido vence em 72 h', () => {
+  assert.equal(retidoVale({ em: haHoras(10) }, agora), true);
+  assert.equal(retidoVale({ em: haHoras(80) }, agora), false);
+  assert.equal(retidoVale(null, agora), false);
+});
+
+test('os toques: liberar e só confirmar não chamam a Leia; os que pedem conversa, sim', () => {
+  assert.equal(ehToqueDeLiberar('Ver mensagem'), true);
+  assert.equal(ehToqueDeLiberar('receber relatório'), true);
+  assert.equal(ehToqueQueSoConfirma('Confirmado'), true);
+  assert.equal(ehToqueDeLiberar('Ver avisos'), true);
+  assert.equal(ehToqueDeLiberar('Receber'), true);
+  for (const t of [BOTAO.mudar, BOTAO.outroHorario, BOTAO.marcar, BOTAO.reservar, 'oi, tudo bem?']) {
+    assert.equal(ehToqueDeLiberar(t) || ehToqueQueSoConfirma(t), false, t);
+  }
+});
+
+test('as duas grafias de um celular do Brasil', () => {
+  assert.deepEqual(grafiasDoNumero('5511982592538'), ['5511982592538', '551182592538']);
+  assert.deepEqual(grafiasDoNumero('553188887777'), ['5531988887777', '553188887777']);
+  assert.deepEqual(grafiasDoNumero('14155550100'), ['14155550100']);
+});
+
+test('a régua: só a reavaliação e o resultado têm modelo que é a mensagem', () => {
+  const ficha = { aluno: { primeiro_nome: 'Ana' }, proxima_avaliacao: '2026-12-15' };
+  assert.deepEqual(pedidoDaSituacao('reavaliacao', ficha), { modelo: MODELOS.reavaliacao, campos: ['Ana', '15/12'] });
+  assert.equal(pedidoDaSituacao('resultado_reavaliacao', ficha).modelo.nome, MODELOS.resultado.nome);
+  assert.equal(pedidoDaSituacao('rotina', ficha), null);
+  assert.equal(pedidoDaSituacao('ausencia', ficha), null);
+  assert.equal(pedidoDaSituacao('reavaliacao', { aluno: {} }), null);
+});
+
+test('o convite do encontro vira modelo com a primeira sugestão', () => {
+  const convite = { professor_nome: 'rafael lima', sugestoes: [{ dia: '2026-12-03', hora: '18:30', modalidade: 'musculacao' }] };
+  const p = pedidoDoConvite(convite, 'Ana');
+  assert.equal(p.modelo.nome, MODELOS.conviteEncontro.nome);
+  assert.deepEqual(p.campos, ['Ana', 'Rafael', 'quinta, 03/12', '18h30', 'musculação']);
+  assert.equal(pedidoDoConvite({ sugestoes: [] }, 'Ana'), null);
+  assert.equal(pedidoDoConvite(convite, null), null);
+});
+
+test('o aceite pelo número novo pede para salvar o número e diz onde é o atendimento', () => {
+  const antigo = textoDoAceite({ nome: 'Ana', professor: 'Rafael', cadenciaDias: 7 });
+  const novo = textoDoAceite({ nome: 'Ana', professor: 'Rafael', cadenciaDias: 7, numeroNovo: { atendimento: '11 94071-5006' } });
+  assert.ok(!/Salva este número/.test(antigo));
+  assert.ok(novo.startsWith(antigo));
+  assert.match(novo, /Salva este número nos seus contatos/);
+  assert.match(novo, /11 94071-5006/);
+});
