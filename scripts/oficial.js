@@ -107,7 +107,9 @@ async function catalogo() {
   const conta = await naConta().catch(() => new Map());
   for (const m of Object.values(MODELOS)) {
     const c = conta.get(m.nome);
+    if (m.aposentado) { console.log(`\n${m.nome}  [APOSENTADO: não se usa]  ${c ? `${c.status} · ${c.category}` : 'fora da conta'}`); continue; }
     console.log(`\n${m.nome}  [${m.completo ? 'é a mensagem' : 'aviso: o conteúdo segue no toque'}]  ${c ? `${c.status} · ${c.category}` : 'não submetido'}`);
+    if (m.cabecalho) console.log(`  cabeçalho: ${m.cabecalho}`);
     console.log(`  ${textoDoModelo(m, m.exemplos)}`);
     console.log(`  botões: ${m.botoes.join(' | ')}`);
     for (const p of problemasDoModelo(m)) console.log(`  ✗ ${p}`);
@@ -117,12 +119,13 @@ async function catalogo() {
 async function submeter() {
   const conta = await naConta();
   for (const m of Object.values(MODELOS)) {
+    if (m.aposentado) continue;
     if (conta.has(m.nome)) { console.log(`já na conta   ${m.nome} (${conta.get(m.nome).status})`); continue; }
     const problemas = problemasDoModelo(m);
     if (problemas.length) { console.log(`NÃO enviado   ${m.nome}: ${problemas.join('; ')}`); continue; }
     try {
       const r = await whatsappOficial.criarModelo({
-        nome: m.nome, categoria: 'UTILITY', idioma: IDIOMA, corpo: m.corpo, exemplos: m.exemplos, botoes: m.botoes,
+        nome: m.nome, categoria: 'UTILITY', idioma: IDIOMA, corpo: m.corpo, exemplos: m.exemplos, botoes: m.botoes, cabecalho: m.cabecalho ?? '',
       });
       console.log(`submetido     ${m.nome} → ${r.status ?? '?'} · ${r.category ?? '?'} (id ${r.id ?? '?'})`);
     } catch (err) {

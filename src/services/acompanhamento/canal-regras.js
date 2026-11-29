@@ -56,6 +56,7 @@ export const BOTAO = {
   agoraNao: 'Agora não',
   combinado: 'Combinado',
   verAvisos: 'Ver avisos',
+  verAgora: 'Ver agora',
   receberAvaliacao: 'Receber',
 };
 
@@ -176,6 +177,58 @@ Object.assign(MODELOS, {
   },
 });
 
+Object.assign(MODELOS, {
+  // O aviso da RÉGUA, no texto do responsável (29/11/2026). Substitui o
+  // `acomp_mensagem_do_programa`, que levava só o nome e a Meta classificou
+  // como marketing: este diz o pedido da pessoa (a inscrição), com quem, e
+  // sobre o quê é a atualização.
+  atualizacao: {
+    nome: 'acomp_atualizacao_do_programa',
+    completo: false,
+    cabecalho: 'Acompanhamento de atividades AP',
+    corpo: 'Olá, {{1}}, conforme você pediu ao se inscrever no programa de acompanhamento com {{2}}, ' +
+      'há uma nova atualização sobre {{3}}. Deseja ver agora?',
+    campos: ['nome', 'professor', 'tipo_acomp'],
+    exemplos: ['Fernanda', 'Rafael', 'a sua rotina de treinos'],
+    botoes: [BOTAO.verAgora, BOTAO.pausar],
+  },
+});
+// Fica na conta da Meta, em análise como marketing: não se usa nem se submete.
+MODELOS.aviso.aposentado = true;
+
+/** Sem professor na ficha, o programa é "com a equipe da AP". */
+export const SEM_PROFESSOR = 'a equipe da AP';
+
+/**
+ * {{3}} do aviso da régua: sobre o que é a atualização, por situação. Diz o
+ * assunto de verdade — é o que a Meta lê para decidir se é utilidade, e o
+ * que o aluno lê antes de tocar.
+ */
+export const TIPO_DE_ACOMPANHAMENTO = {
+  rotina: 'a sua rotina de treinos',
+  boas_vindas: 'o início do seu acompanhamento',
+  primeira_ida: 'o seu primeiro treino',
+  lembrete_agendamento: 'o agendamento dos seus treinos da semana',
+  reavaliacao: 'a sua reavaliação',
+  resultado_reavaliacao: 'o resultado da sua reavaliação',
+  ausencia: 'os seus treinos',
+  porta_aberta: 'os seus treinos',
+  retorno: 'a sua volta aos treinos',
+  sem_agendamento: 'as modalidades do seu programa',
+  ciclo_em_risco: 'o seu ciclo de musculação',
+  minimo_cumprido: 'o seu ciclo de musculação',
+  nao_marca_app: 'o registro dos seus treinos no app',
+  ponte: 'uma mensagem de quem acompanha você',
+};
+
+/** O pedido do aviso da régua para uma situação. Sem nome, não há aviso. */
+export function pedidoDaAtualizacao({ nome, professor, situacao }) {
+  if (!String(nome ?? '').trim()) return null;
+  return { modelo: MODELOS.atualizacao, campos: [
+    String(nome).trim(), String(professor ?? '').trim() || SEM_PROFESSOR, TIPO_DE_ACOMPANHAMENTO[situacao] ?? 'o seu programa',
+  ] };
+}
+
 /** O que o aviso da avaliação diz que tem para enviar, por etapa. */
 export const ASSUNTO_DA_AVALIACAO = {
   venda: 'o questionário e as orientações de preparo',
@@ -220,6 +273,7 @@ export function problemasDoModelo(m) {
   // A Meta recusa modelo com campo demais para pouco texto.
   const palavras = corpo.replace(/\{\{\d+\}\}/g, '').split(/\s+/).filter(Boolean).length;
   if (usados.length && palavras < usados.length * 3) p.push('campos demais para o tamanho do texto');
+  if (m.cabecalho && (m.cabecalho.length > 60 || /\{\{/.test(m.cabecalho))) p.push('cabeçalho com mais de 60 caracteres ou com campo');
   if ((m.botoes ?? []).length > 3) p.push('mais de 3 botões');
   for (const b of m.botoes ?? []) if (b.length > 25) p.push(`botão "${b}" passa de 25 caracteres`);
   if (/\n{3,}/.test(corpo) || / {4,}/.test(corpo)) p.push('linhas em branco ou espaços demais');
@@ -252,9 +306,10 @@ export function formaDoEnvio({ aberta, pedido, aprovados, nome }) {
   if (pedido?.modelo && aprovados.has(pedido.modelo.nome) && pedido.campos.every(c => String(c ?? '').trim())) {
     return { forma: pedido.modelo.completo ? 'modelo' : 'aviso', modelo: pedido.modelo, campos: pedido.campos.map(String) };
   }
-  if (aprovados.has(MODELOS.aviso.nome)) {
-    return { forma: 'aviso', modelo: MODELOS.aviso, campos: [String(nome ?? '').trim() || 'tudo bem'] };
-  }
+  // Sem modelo próprio aprovado, o aviso da régua serve a qualquer conteúdo
+  // do acompanhamento ("atualização sobre o seu programa").
+  const geral = pedidoDaAtualizacao({ nome, professor: null, situacao: null });
+  if (geral && aprovados.has(MODELOS.atualizacao.nome)) return { forma: 'aviso', modelo: geral.modelo, campos: geral.campos };
   return { forma: null };
 }
 
@@ -272,7 +327,7 @@ export function ehToqueQueSoConfirma(texto) {
 /** O toque que só pede o conteúdo retido. */
 export function ehToqueDeLiberar(texto) {
   const t = String(texto ?? '').trim().toLowerCase();
-  return [BOTAO.ver, BOTAO.receber, BOTAO.comecar, BOTAO.verAvisos, BOTAO.receberAvaliacao].some(b => b.toLowerCase() === t);
+  return [BOTAO.ver, BOTAO.verAgora, BOTAO.receber, BOTAO.comecar, BOTAO.verAvisos, BOTAO.receberAvaliacao].some(b => b.toLowerCase() === t);
 }
 
 /**

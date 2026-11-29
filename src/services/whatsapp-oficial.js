@@ -188,14 +188,14 @@ export async function bibliotecaDeModelos({ busca = '', idioma = 'pt_BR', topico
  * @param {string[]} [p.exemplos] - Um valor de exemplo por campo, em ordem.
  * @param {string[]} [p.botoes] - Respostas rápidas (até 3), só o texto.
  */
-export function criarModelo({ nome, categoria, idioma, corpo, exemplos = [], botoes = [] }) {
+export function criarModelo({ nome, categoria, idioma, corpo, exemplos = [], botoes = [], cabecalho = '' }) {
   if (!cfg().contaId) throw new Error('falta WA_OFICIAL_WABA_ID');
   if (!/^[a-z0-9_]+$/.test(nome || '')) throw new Error('nome do modelo: só minúsculas, dígitos e sublinhado');
 
   const campos = new Set(String(corpo).match(/\{\{\d+\}\}/g) || []).size;
   if (campos !== exemplos.length) throw new Error(`o corpo tem ${campos} campo(s) e vieram ${exemplos.length} exemplo(s)`);
 
-  const components = [{
+  const components = [...(cabecalho ? [{ type: 'HEADER', format: 'TEXT', text: cabecalho }] : []), {
     type: 'BODY',
     text: corpo,
     ...(campos ? { example: { body_text: [exemplos.map(String)] } } : {}),

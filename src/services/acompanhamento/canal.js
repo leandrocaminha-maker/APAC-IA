@@ -53,7 +53,7 @@ import { papelDoNumero } from '../gerencia.js';
 import { baixarRelatorio } from './prescrev.js';
 import { primeiroNome } from './render.js';
 import {
-  CANAL_EVOLUTION, CANAL_OFICIAL, IDIOMA, MODELOS, assuntoDoAviso, formaDoEnvio, grafiasDoNumero, janelaAberta,
+  CANAL_EVOLUTION, CANAL_OFICIAL, IDIOMA, MODELOS, assuntoDoAviso, formaDoEnvio, grafiasDoNumero, janelaAberta, pedidoDaAtualizacao,
   retidoVale, textoDoModelo,
 } from './canal-regras.js';
 
@@ -424,8 +424,9 @@ export async function enviarRoteado(phone, { texto = '', midia = null }) {
   }
 
   // Fora da janela: a mídia sobe já (o id vale 30 dias) e o item espera o toque.
-  const modelo = destino.tipo === 'equipe' ? MODELOS.avisoEquipe : MODELOS.aviso;
-  if (!(await modelosAprovados()).has(modelo.nome)) {
+  const doAluno = destino.tipo === 'equipe' ? null : pedidoDaAtualizacao({ nome: destino.nome, professor: null, situacao: 'ponte' });
+  const modelo = destino.tipo === 'equipe' ? MODELOS.avisoEquipe : MODELOS.atualizacao;
+  if ((destino.tipo !== 'equipe' && !doAluno) || !(await modelosAprovados()).has(modelo.nome)) {
     const erro = new Error(`Sem o modelo "${modelo.nome}" aprovado na Meta: o envio a ${destino.tipo} espera.`);
     erro.semModelo = true;
     throw erro;
@@ -435,9 +436,7 @@ export async function enviarRoteado(phone, { texto = '', midia = null }) {
   if (midia) item.midia = { tipo: midia.tipo, nome: midia.nome ?? null, midiaId: await whatsappOficial.subirMidia(midia) };
   const avisar = await reter(para, item);
   if (avisar) {
-    const campos = destino.tipo === 'equipe'
-      ? [destino.nome || 'equipe', assuntoDoAviso(texto)]
-      : [destino.nome || 'tudo bem'];
+    const campos = destino.tipo === 'equipe' ? [destino.nome || 'equipe', assuntoDoAviso(texto)] : doAluno.campos;
     await whatsappOficial.enviarModelo(para, modelo.nome, IDIOMA, campos);
   }
   logger.info(`[oficial] Para ${destino.tipo} ${para}: retido${avisar ? ', com aviso' : ' (o aviso anterior ainda espera)'}`);

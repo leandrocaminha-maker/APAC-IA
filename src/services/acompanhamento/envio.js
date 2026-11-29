@@ -34,14 +34,17 @@ import { estaSuprimido, hojeSP } from '../campanhas.js';
 import { limiteEnvio } from '../limite-envio.js';
 import { SENT_BY_REGUA } from './conversa.js';
 import { enviarAoAluno, envioAosAlunosPausado, peloOficial } from './canal.js';
-import { MODELOS } from './canal-regras.js';
+import { MODELOS, pedidoDaAtualizacao } from './canal-regras.js';
+import { primeiroNome } from './render.js';
 
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /**
  * O modelo da Meta que serve a esta situação fora da janela de 24 h, quando
  * há um que É a mensagem (PURO). As demais — rotina, incentivo, ausência —
- * saem pelo aviso com botão, e o texto da régua segue quando a pessoa toca.
+ * saem pelo aviso com botão (`acomp_atualizacao_do_programa`: com quem é o
+ * programa e sobre o quê é a atualização), e o texto da régua segue quando a
+ * pessoa toca.
  */
 export function pedidoDaSituacao(situacao, ficha) {
   const nome = ficha?.aluno?.primeiro_nome ?? null;
@@ -50,7 +53,9 @@ export function pedidoDaSituacao(situacao, ficha) {
     return { modelo: MODELOS.reavaliacao, campos: [nome, ddmm(ficha.proxima_avaliacao)] };
   }
   if (situacao === 'resultado_reavaliacao') return { modelo: MODELOS.resultado, campos: [nome] };
-  return null;
+  return pedidoDaAtualizacao({
+    nome, situacao, professor: primeiroNome(ficha.marcadores?.professor ?? ficha.professor?.nome ?? ''),
+  });
 }
 
 const DIA_MS = 86_400_000;

@@ -73,18 +73,23 @@ test('a forma do envio: livre na janela; modelo completo; aviso; espera', () => 
   assert.equal(m.forma, 'modelo');
   assert.equal(m.modelo.nome, MODELOS.lembreteTestes.nome);
 
-  // Sem pedido (a rotina da régua): o aviso, com o nome.
+  // Sem pedido: o aviso da régua, com o nome, a equipe e "o seu programa".
   const a = formaDoEnvio({ aberta: false, pedido: null, aprovados: todos, nome: 'Ana' });
   assert.equal(a.forma, 'aviso');
-  assert.deepEqual(a.campos, ['Ana']);
+  assert.deepEqual(a.campos, ['Ana', 'a equipe da AP', 'o seu programa']);
 
-  // O modelo pedido ainda não foi aprovado: cai no aviso.
-  const soAviso = new Set([MODELOS.aviso.nome]);
-  assert.equal(formaDoEnvio({ aberta: false, pedido: lembrete, aprovados: soAviso, nome: 'Ana' }).modelo.nome, MODELOS.aviso.nome);
+  // O modelo pedido ainda não foi aprovado: cai no aviso da régua.
+  const soAviso = new Set([MODELOS.atualizacao.nome]);
+  assert.equal(formaDoEnvio({ aberta: false, pedido: lembrete, aprovados: soAviso, nome: 'Ana' }).modelo.nome, MODELOS.atualizacao.nome);
 
   // Campo vazio (professor sem nome): não sai modelo com buraco.
   const furado = { modelo: MODELOS.lembreteTestes, campos: ['Ana', '18h30', ''] };
-  assert.equal(formaDoEnvio({ aberta: false, pedido: furado, aprovados: todos, nome: 'Ana' }).modelo.nome, MODELOS.aviso.nome);
+  assert.equal(formaDoEnvio({ aberta: false, pedido: furado, aprovados: todos, nome: 'Ana' }).modelo.nome, MODELOS.atualizacao.nome);
+
+  // O aviso antigo (só o nome, marketing na Meta) não é usado nem aprovado.
+  assert.equal(formaDoEnvio({ aberta: false, pedido: null, aprovados: new Set([MODELOS.aviso.nome]), nome: 'Ana' }).forma, null);
+  // Sem nome não há aviso.
+  assert.equal(formaDoEnvio({ aberta: false, pedido: null, aprovados: todos, nome: null }).forma, null);
 
   // O relatório é aviso próprio: o PDF fica retido.
   const rel = formaDoEnvio({ aberta: false, pedido: { modelo: MODELOS.relatorio, campos: ['Ana', 'relatório inicial'] }, aprovados: todos, nome: 'Ana' });
@@ -122,8 +127,12 @@ test('a régua: só a reavaliação e o resultado têm modelo que é a mensagem'
   const ficha = { aluno: { primeiro_nome: 'Ana' }, proxima_avaliacao: '2026-12-15' };
   assert.deepEqual(pedidoDaSituacao('reavaliacao', ficha), { modelo: MODELOS.reavaliacao, campos: ['Ana', '15/12'] });
   assert.equal(pedidoDaSituacao('resultado_reavaliacao', ficha).modelo.nome, MODELOS.resultado.nome);
-  assert.equal(pedidoDaSituacao('rotina', ficha), null);
-  assert.equal(pedidoDaSituacao('ausencia', ficha), null);
+  // As demais saem pelo aviso da régua, com o professor e o assunto.
+  const comProf = { ...ficha, marcadores: { professor: 'rafael lima' } };
+  assert.deepEqual(pedidoDaSituacao('rotina', comProf), { modelo: MODELOS.atualizacao, campos: ['Ana', 'Rafael', 'a sua rotina de treinos'] });
+  assert.deepEqual(pedidoDaSituacao('ausencia', ficha).campos, ['Ana', 'a equipe da AP', 'os seus treinos']);
+  assert.equal(textoDoModelo(MODELOS.atualizacao, pedidoDaSituacao('lembrete_agendamento', comProf).campos),
+    'Olá, Ana, conforme você pediu ao se inscrever no programa de acompanhamento com Rafael, há uma nova atualização sobre o agendamento dos seus treinos da semana. Deseja ver agora?');
   assert.equal(pedidoDaSituacao('reavaliacao', { aluno: {} }), null);
 });
 
