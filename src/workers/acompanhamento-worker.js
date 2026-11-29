@@ -34,6 +34,7 @@ import { conferirSessoesDaSemana } from '../services/acompanhamento/aviso-sessoe
 import { fecharCiclosNoPrescrev } from '../services/acompanhamento/prescrev.js';
 import { avisarAgendaDeTestes, avisarDaAvaliacao, lembrarVesperaDosTestes } from '../services/acompanhamento/agenda-testes.js';
 import { lembrarAfericoesDePa } from '../services/acompanhamento/pa.js';
+import { enviarInformativoDaEquipe } from '../services/informativo-equipe.js';
 import { avisarAgendaDeEncontros, convidarParaEncontros, lembrarVesperaDosEncontros } from '../services/acompanhamento/encontros.js';
 
 let rodando = false;
@@ -108,6 +109,10 @@ async function cicloDosEncaminhamentos() {
     // Desligado até ACOMPANHAMENTO_PA=true.
     await lembrarAfericoesDePa();
     await processarEncaminhamentos();
+    // O informativo do número novo de avisos (API oficial), uma vez a cada
+    // um da equipe, no horário de trabalho. Desligado até
+    // WA_OFICIAL_INFORMATIVO=true.
+    await enviarInformativoDaEquipe().catch(err => logger.warn('[oficial] Informativo:', err.message));
     // A ponte (A5d): o que o aluno mandou fora do turno do professor sai no
     // começo do turno, e a ponte sem mensagem há 72 h fecha.
     await processarPontes().catch(err => logger.warn('[acompanhamento] Ponte:', err.message));

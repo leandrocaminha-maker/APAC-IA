@@ -52,6 +52,10 @@ export const config = {
     // frase nossa, digitada igual na tela de webhook da Meta. O segredo do
     // app (Configurações do app → Básico) assina cada aviso; sem ele a rota
     // recusa tudo.
+    // O informativo do número novo à equipe (`informativo-equipe.js`): uma
+    // vez a cada um, dentro do horário de trabalho. Nasce DESLIGADO.
+    informativo: env('WA_OFICIAL_INFORMATIVO', 'false') === 'true',
+
     verifyToken: env('WA_OFICIAL_VERIFY_TOKEN', '').trim(),
     appSecret: env('WA_OFICIAL_APP_SECRET', '').trim(),
   },

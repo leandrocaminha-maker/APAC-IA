@@ -83,6 +83,41 @@ export async function listarModelos() {
 }
 
 /**
+ * Submete um modelo à aprovação da Meta (até 24 h). Só corpo de texto, com
+ * {{1}}, {{2}}… opcionais — e aí a Meta exige um exemplo de cada campo.
+ * A categoria é um pedido: quem decide é ela, e a decisão volta em `modelos`.
+ *
+ * @param {object} p
+ * @param {string} p.nome - minúsculas, dígitos e sublinhado.
+ * @param {'UTILITY'|'MARKETING'} p.categoria
+ * @param {string} p.idioma - `pt_BR`.
+ * @param {string} p.corpo
+ * @param {string[]} [p.exemplos] - Um valor de exemplo por campo, em ordem.
+ * @param {string[]} [p.botoes] - Respostas rápidas (até 3), só o texto.
+ */
+export function criarModelo({ nome, categoria, idioma, corpo, exemplos = [], botoes = [] }) {
+  if (!cfg().contaId) throw new Error('falta WA_OFICIAL_WABA_ID');
+  if (!/^[a-z0-9_]+$/.test(nome || '')) throw new Error('nome do modelo: só minúsculas, dígitos e sublinhado');
+
+  const campos = new Set(String(corpo).match(/\{\{\d+\}\}/g) || []).size;
+  if (campos !== exemplos.length) throw new Error(`o corpo tem ${campos} campo(s) e vieram ${exemplos.length} exemplo(s)`);
+
+  const components = [{
+    type: 'BODY',
+    text: corpo,
+    ...(campos ? { example: { body_text: [exemplos.map(String)] } } : {}),
+  }];
+  if (botoes.length) {
+    components.push({ type: 'BUTTONS', buttons: botoes.slice(0, 3).map(text => ({ type: 'QUICK_REPLY', text })) });
+  }
+
+  return graph(`/${cfg().contaId}/message_templates`, {
+    method: 'POST',
+    corpo: { name: nome, category: categoria, language: idioma, components },
+  });
+}
+
+/**
  * Registra o número na Cloud API. É o passo que falta depois de adicionar e
  * verificar (SMS ou ligação) um número de verdade na conta: sem ele o número
  * fica "pendente" e não envia. O PIN de 6 dígitos passa a ser o da
@@ -107,5 +142,5 @@ export function assinarAvisos() {
 }
 
 export const whatsappOficial = {
-  configurado, enviarModelo, enviarTexto, infoDoNumero, listarModelos, registrarNumero, assinarAvisos,
+  configurado, enviarModelo, enviarTexto, infoDoNumero, listarModelos, criarModelo, registrarNumero, assinarAvisos,
 };
