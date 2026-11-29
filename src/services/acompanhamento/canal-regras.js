@@ -328,6 +328,32 @@ export const MODELOS_DA_REGUA = {
   },
 };
 
+/**
+ * Segunda rodada do ensaio (29/11/2026). Dos sete acima, cinco viraram
+ * marketing — os que terminam chamando a pessoa a vir, agendar ou bater
+ * meta. Estes três são os MESMOS fatos de três deles, sem o convite: se
+ * ficarem utility, a linha da Meta é o convite, e não o assunto.
+ */
+Object.assign(MODELOS_DA_REGUA, {
+  cicloSemConvite: {
+    nome: 'regua_ciclo_andamento', completo: true, botoes: [],
+    corpo: 'Oi, {{1}}! O seu treino de musculação foi montado pra {{2}} treinos no ciclo, e você já fez {{3}}. ' +
+      'O ciclo já passou da metade.',
+    campos: ['nome', 'minimo_ciclo', 'treinos_ciclo'], exemplos: ['Fernanda', '12', '6'],
+  },
+  quinzenaSemMeta: {
+    nome: 'regua_quinzena_registrada', completo: true, botoes: [],
+    corpo: 'Oi, {{1}}! Foram {{2}} treinos nas últimas duas semanas, que demais! ' +
+      'Essa constância no seu programa com {{3}} é o que mais pesa no resultado.',
+    campos: ['nome', 'presencas_quinzena', 'professor'], exemplos: ['Fernanda', '4', 'Rafael'],
+  },
+  pausaSemConvite: {
+    nome: 'regua_pausa_avisada', completo: true, botoes: [],
+    corpo: 'Oi, {{1}}, tudo bem? Percebi uma pausa nos seus treinos e avisei {{2}}, que acompanha você na academia.',
+    campos: ['nome', 'professor'], exemplos: ['Fernanda', 'Rafael'],
+  },
+});
+
 const POR_NOME = new Map(Object.values(MODELOS).map(m => [m.nome, m]));
 export const modeloPeloNome = (nome) => POR_NOME.get(nome) ?? null;
 
