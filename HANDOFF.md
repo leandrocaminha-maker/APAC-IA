@@ -1,6 +1,6 @@
 # Estado do projeto — handoff
 
-> **28/11/2026, noite: ALUNO, EQUIPE e avisos da avaliação no número oficial estão ESCRITOS (sem commit, sem deploy), com 11 modelos em análise na Meta — o aviso da régua voltou como MARKETING. Chaves: `ACOMPANHAMENTO_CANAL`, `EQUIPE_CANAL`, `ACOMPANHAMENTO_ENVIO_ALUNOS`, `ACOMPANHAMENTO_INFORMATIVO_ALUNOS` (primeira seção).**
+> **29/11/2026, 0h57: ALUNO, EQUIPE e avisos da avaliação no número oficial estão NO AR e DESLIGADOS (`539f7b8`), e o envio ao aluno está PAUSADO (`ACOMPANHAMENTO_ENVIO_ALUNOS=false`) até confirmar o informativo à equipe de segunda, 30/11. 11 modelos em análise na Meta — o aviso da régua voltou como MARKETING (primeira seção).**
 > **28/11/2026: o segundo número (11 98222-6548) saiu da Evolution e está na API OFICIAL do WhatsApp (Cloud API) desde 27/11. Envio, recebimento e modelo aprovado funcionam; o informativo à equipe está LIGADO e sai a partir de segunda, 30/11, no turno de cada um. Próximo passo, decidido pelo responsável: transferir o ACOMPANHAMENTO para este número — a sessão seguinte parte da pasta do Prescrev (primeira seção). A pesquisa `satisfacao-2026` está PAUSADA e não tem mais por onde sair.**
 > **25/11/2026: o lembrete de aferir a PA no dia da sessão (Prescrev 070) está no ar desde 11h30 (deploy de `7bdd51c`), DESLIGADO até `ACOMPANHAMENTO_PA=true` — falta o ensaio com um aluno real (primeira seção). No deploy, a fila estava vazia e o recomeço da restrição de 24/11 no dia 1 de 8.**
 > **🚨 16/11/2026, 17h57: a Meta restringiu o número principal de novo (a segunda vez em três dias). A sessão está `close`, à espera de a restrição cair no celular para parear. O recomeço automático está no ar desde 19h16 (deploy de `2e54b75`): a queda está gravada e a máquina não inicia conversa até o número voltar e passar os três primeiros dias da rampa (primeira seção).**
@@ -13,7 +13,17 @@
 > Para os achados de prompt e base — aplicados e pendentes — ver
 > [REVISAO-PROMPT.md](REVISAO-PROMPT.md).
 
-## Aluno, equipe e avisos da avaliação no número oficial (28/11/2026) — ESCRITO, sem commit e sem deploy
+## Aluno, equipe e avisos da avaliação no número oficial (28/11/2026) — no ar, DESLIGADO, com o envio ao aluno PAUSADO (`539f7b8`)
+
+**Deploy em 29/11/2026 à 0h57** (`git pull` e `docker compose up -d --build
+--no-deps backend`; fila espaçada vazia nos 30 min anteriores). No `.env` da
+VPS entrou só `ACOMPANHAMENTO_ENVIO_ALUNOS=false` (cópia anterior em
+`.env.bak-pausa-alunos-2026-11-29`). Conferido no container: `envioAlunos
+false`, canal do aluno e da equipe em `evolution`, informativo dos alunos
+desligado, informativo à equipe ligado. Subiu uma vez, sem erro no log, e
+`/webhook/meta` responde. **Enquanto a pausa durar, régua, relatório,
+encontros e lembrete dos testes não saem por número nenhum.**
+
 
 Decisões do responsável em 28/11: tudo o que a máquina manda ao ALUNO
 (régua, relatório em PDF, encontros, lembrete dos testes, reavaliação,
