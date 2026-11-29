@@ -57,6 +57,7 @@ export const BOTAO = {
   combinado: 'Combinado',
   verAvisos: 'Ver avisos',
   verAgora: 'Ver agora',
+  verAgenda: 'Ver agenda',
   receberAvaliacao: 'Receber',
 };
 
@@ -196,6 +197,35 @@ Object.assign(MODELOS, {
 // Fica na conta da Meta, em análise como marketing: não se usa nem se submete.
 MODELOS.aviso.aposentado = true;
 
+Object.assign(MODELOS, {
+  // O aviso à EQUIPE, no texto do responsável (29/11/2026). Substitui o
+  // `equipe_aviso_novo`, que a Meta classificou como marketing: este é da
+  // agenda de trabalho de quem recebe, com a saudação do turno, o dia e o
+  // primeiro assunto que espera.
+  agendaEquipe: {
+    nome: 'equipe_agenda_e_solicitacoes',
+    completo: false,
+    cabecalho: 'Compromissos da agenda',
+    corpo: 'Olá, {{1}}! Tenha {{2}}. Chegou para você na AP Academia, em {{3}}: {{4}}. ' +
+      'Deseja ver sua agenda e solicitações?',
+    campos: ['nome', 'saudacao', 'dia', 'assunto'],
+    exemplos: ['Rafael', 'um ótimo dia de trabalho', 'segunda, 30/11', 'Agenda de testes de hoje'],
+    botoes: [BOTAO.verAgenda],
+  },
+});
+MODELOS.avisoEquipe.aposentado = true;
+
+const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+
+/** Os campos do aviso à equipe: o nome, a saudação do turno, o dia (em São Paulo) e o assunto. PURA. */
+export function camposDaEquipe({ nome, texto, agora = new Date() }) {
+  const sp = new Date(agora.getTime() - 3 * 3_600_000);
+  const hora = sp.getUTCHours();
+  const saudacao = hora < 12 ? 'um ótimo dia de trabalho' : hora < 18 ? 'uma ótima tarde de trabalho' : 'uma ótima noite de trabalho';
+  const dia = `${SEMANA[sp.getUTCDay()]}, ${String(sp.getUTCDate()).padStart(2, '0')}/${String(sp.getUTCMonth() + 1).padStart(2, '0')}`;
+  return [String(nome ?? '').trim() || 'equipe', saudacao, dia, assuntoDoAviso(texto)];
+}
+
 /** Sem professor na ficha, o programa é "com a equipe da AP". */
 export const SEM_PROFESSOR = 'a equipe da AP';
 
@@ -327,7 +357,7 @@ export function ehToqueQueSoConfirma(texto) {
 /** O toque que só pede o conteúdo retido. */
 export function ehToqueDeLiberar(texto) {
   const t = String(texto ?? '').trim().toLowerCase();
-  return [BOTAO.ver, BOTAO.verAgora, BOTAO.receber, BOTAO.comecar, BOTAO.verAvisos, BOTAO.receberAvaliacao].some(b => b.toLowerCase() === t);
+  return [BOTAO.ver, BOTAO.verAgora, BOTAO.verAgenda, BOTAO.receber, BOTAO.comecar, BOTAO.verAvisos, BOTAO.receberAvaliacao].some(b => b.toLowerCase() === t);
 }
 
 /**

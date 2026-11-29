@@ -8,7 +8,7 @@ import { ehPedidoDePausa } from './conversa.js';
 import { textoDoAceite } from './comandos.js';
 import { pedidoDaSituacao } from './envio.js';
 import { pedidoDoConvite } from './encontros.js';
-import { assuntoDoAviso } from './canal-regras.js';
+import { assuntoDoAviso, camposDaEquipe } from './canal-regras.js';
 import { quemRecebe } from './informativo-alunos.js';
 
 test('o assunto do aviso à equipe: a primeira linha, limpa e curta', () => {
@@ -17,6 +17,18 @@ test('o assunto do aviso à equipe: a primeira linha, limpa e curta', () => {
   assert.equal(assuntoDoAviso(''), 'mensagem da equipe');
   const longo = assuntoDoAviso('x'.repeat(200));
   assert.ok(longo.length <= 60 && !/\n|\t/.test(longo));
+});
+
+test('o aviso à equipe: saudação do turno e dia em São Paulo, com o assunto', () => {
+  // 30/11/2026 é segunda. 12h UTC = 9h em São Paulo.
+  assert.deepEqual(camposDaEquipe({ nome: 'Rafael', texto: '*Agenda de testes de hoje*\n• 9h', agora: new Date('2026-11-30T12:00:00Z') }),
+    ['Rafael', 'um ótimo dia de trabalho', 'segunda, 30/11', 'Agenda de testes de hoje']);
+  assert.equal(camposDaEquipe({ nome: 'Ana', texto: 'x y z', agora: new Date('2026-11-30T18:30:00Z') })[1], 'uma ótima tarde de trabalho');
+  // 1h UTC de terça ainda é segunda à noite em São Paulo.
+  const noite = camposDaEquipe({ nome: '', texto: '', agora: new Date('2026-12-01T01:00:00Z') });
+  assert.deepEqual(noite, ['equipe', 'uma ótima noite de trabalho', 'segunda, 30/11', 'mensagem da equipe']);
+  assert.equal(textoDoModelo(MODELOS.agendaEquipe, MODELOS.agendaEquipe.exemplos),
+    'Olá, Rafael! Tenha um ótimo dia de trabalho. Chegou para você na AP Academia, em segunda, 30/11: Agenda de testes de hoje. Deseja ver sua agenda e solicitações?');
 });
 
 test('o informativo da mudança: uma vez por inscrição, só com nome, em lotes', () => {
