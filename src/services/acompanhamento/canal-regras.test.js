@@ -8,7 +8,16 @@ import { ehPedidoDePausa } from './conversa.js';
 import { textoDoAceite } from './comandos.js';
 import { pedidoDaSituacao } from './envio.js';
 import { pedidoDoConvite } from './encontros.js';
-import { assuntoDoAviso, camposDaEquipe } from './canal-regras.js';
+import { assuntoDoAviso, camposDaEquipe, MODELOS_DA_REGUA } from './canal-regras.js';
+
+test('os modelos da régua em ensaio passam nas regras da Meta, sem repetir nome', () => {
+  const nomes = new Set(Object.values(MODELOS).map(m => m.nome));
+  for (const m of Object.values(MODELOS_DA_REGUA)) {
+    assert.deepEqual(problemasDoModelo(m), [], m.nome);
+    assert.ok(!nomes.has(m.nome), m.nome);
+    nomes.add(m.nome);
+  }
+});
 import { quemRecebe } from './informativo-alunos.js';
 
 test('o assunto do aviso à equipe: a primeira linha, limpa e curta', () => {

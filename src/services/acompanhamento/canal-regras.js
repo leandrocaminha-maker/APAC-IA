@@ -277,6 +277,57 @@ export function assuntoDoAviso(texto) {
   return limpa.length > 60 ? `${limpa.slice(0, 57).trimEnd()}…` : limpa;
 }
 
+/**
+ * ENSAIO de 29/11/2026, a pedido do responsável: sete mensagens da própria
+ * régua submetidas como modelo, para ver quais a Meta mantém como utilidade.
+ * São os textos da semente do Prescrev, com a abertura trocada (o modelo não
+ * pode começar com campo). Vão da mais transacional (o ciclo, o registro no
+ * app) à de incentivo puro (a primeira semana da adesão).
+ *
+ * NADA aqui é usado no envio: é só o que foi submetido. O que a Meta
+ * aprovar como utility pode virar modelo completo da situação.
+ */
+export const MODELOS_DA_REGUA = {
+  cicloEmRisco: {
+    nome: 'regua_ciclo_em_risco', completo: true, botoes: [],
+    corpo: 'Oi, {{1}}! O seu treino de musculação foi montado pra {{2}} treinos no ciclo, e ele já passou da metade ' +
+      'com {{3}}. Bora encaixar os próximos? Me fala o melhor dia.',
+    campos: ['nome', 'minimo_ciclo', 'treinos_ciclo'], exemplos: ['Fernanda', '12', '6'],
+  },
+  naoMarcaApp: {
+    nome: 'regua_nao_marca_app', completo: true, botoes: [],
+    corpo: 'Oi, {{1}}! Vi seus treinos de musculação na agenda, mas eles não aparecem como concluídos no app. ' +
+      'Marca lá no fim do treino: assim {{2}} acompanha sua evolução e ajusta as cargas.',
+    campos: ['nome', 'professor'], exemplos: ['Fernanda', 'Rafael'],
+  },
+  semAgendamento: {
+    nome: 'regua_sem_agendamento', completo: true, botoes: [],
+    corpo: 'Oi, {{1}}! Na sua agenda dessas últimas semanas ficou faltando {{2}}. Quer ajuda pra achar um horário que encaixe?',
+    campos: ['nome', 'modalidade'], exemplos: ['Fernanda', 'Pilates e Hidroginástica'],
+  },
+  lembreteAgendamento: {
+    nome: 'regua_lembrete_agendamento', completo: true, botoes: [],
+    corpo: 'Oi, {{1}}! Já agendou os treinos dessa semana no app? O combinado do seu programa com {{2}} é {{3}}, e com o dia marcado fica mais fácil vir.',
+    campos: ['nome', 'professor', 'frequencia'], exemplos: ['Fernanda', 'Rafael', '3 vezes por semana'],
+  },
+  reconhecer: {
+    nome: 'regua_treinos_da_quinzena', completo: true, botoes: [],
+    corpo: 'Oi, {{1}}! Foram {{2}} treinos nas últimas duas semanas, que demais! Meta da próxima quinzena: {{3}}, no seu ritmo.',
+    campos: ['nome', 'presencas_quinzena', 'meta'], exemplos: ['Fernanda', '4', '5 treinos'],
+  },
+  ausencia: {
+    nome: 'regua_pausa_nos_treinos', completo: true, botoes: [],
+    corpo: 'Oi, {{1}}, tudo bem? Percebi uma pausa nos seus treinos e pedi pra {{2}} falar com você pra gente combinar os próximos.',
+    campos: ['nome', 'professor'], exemplos: ['Fernanda', 'Rafael'],
+  },
+  primeiraSemana: {
+    nome: 'regua_primeira_semana', completo: true, botoes: [],
+    corpo: 'Oi, {{1}}! Começa a primeira semana do seu programa novo, e tudo ainda é novidade. ' +
+      'Vem no seu ritmo: a equipe tá aqui pra te ajudar em cada treino.',
+    campos: ['nome'], exemplos: ['Fernanda'],
+  },
+};
+
 const POR_NOME = new Map(Object.values(MODELOS).map(m => [m.nome, m]));
 export const modeloPeloNome = (nome) => POR_NOME.get(nome) ?? null;
 
