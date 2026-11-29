@@ -1,5 +1,6 @@
 # Estado do projeto — handoff
 
+> **28/11/2026: o segundo número (11 98222-6548) saiu da Evolution e está na API OFICIAL do WhatsApp (Cloud API) desde 27/11. Envio, recebimento e modelo aprovado funcionam; o informativo à equipe está LIGADO e sai a partir de segunda, 30/11, no turno de cada um. Próximo passo, decidido pelo responsável: transferir o ACOMPANHAMENTO para este número — a sessão seguinte parte da pasta do Prescrev (primeira seção). A pesquisa `satisfacao-2026` está PAUSADA e não tem mais por onde sair.**
 > **25/11/2026: o lembrete de aferir a PA no dia da sessão (Prescrev 070) está no ar desde 11h30 (deploy de `7bdd51c`), DESLIGADO até `ACOMPANHAMENTO_PA=true` — falta o ensaio com um aluno real (primeira seção). No deploy, a fila estava vazia e o recomeço da restrição de 24/11 no dia 1 de 8.**
 > **🚨 16/11/2026, 17h57: a Meta restringiu o número principal de novo (a segunda vez em três dias). A sessão está `close`, à espera de a restrição cair no celular para parear. O recomeço automático está no ar desde 19h16 (deploy de `2e54b75`): a queda está gravada e a máquina não inicia conversa até o número voltar e passar os três primeiros dias da rampa (primeira seção).**
 > **16/11/2026, à noite: a régua de follow-up mudou por decisão do responsável — uma retomada em menos de 24 h da última mensagem do cliente, e sem resposta no dia a conversa vai para o consultor (primeira seção). Não há mais segunda cutucada nem sondagem atrás da conversa de depois da aula. Acompanhamento e avaliação saem desde a reconexão, fora da rampa. No ar desde 19/11/2026 às 22h26 (deploy de `4ee3d7d`, com o portão das aberturas).**
@@ -10,6 +11,193 @@
 > Para o plano original, ver [implementation_plan.md](implementation_plan.md).
 > Para os achados de prompt e base — aplicados e pendentes — ver
 > [REVISAO-PROMPT.md](REVISAO-PROMPT.md).
+
+## O segundo número na API oficial do WhatsApp (27 e 28/11/2026) — no ar (`dd1ea23`)
+
+Plano completo, com preços e como desfazer: [PLANO_API_OFICIAL.md](PLANO_API_OFICIAL.md).
+Esta seção é o estado de fato, para quem vai transferir o acompanhamento.
+
+### O que existe
+
+| Item | Valor |
+|---|---|
+| Número | **+55 11 98222-6548**, o antigo "número alternativo" (pesquisa). Registrado na Cloud API em 27/11/2026, direto com a Meta, sem parceiro (caminho A do plano). **Não abre mais no aplicativo nem na Evolution** |
+| Id do número (`WA_OFICIAL_PHONE_ID`) | `1400382326499698` |
+| Id da conta do WhatsApp (`WA_OFICIAL_WABA_ID`) | `1789801748990522` |
+| Token (`WA_OFICIAL_TOKEN`) | permanente, de usuário do sistema, não expira; permissões `whatsapp_business_messaging`, `whatsapp_business_management`, `business_management`. Está no `.env` local e no da VPS |
+| Versão da Graph API | `v25.0` (`WA_OFICIAL_GRAPH_VERSAO`) |
+| Webhook | `https://crm.apacademia.com.br/webhook/meta`, verificado pela Meta em 27/11, campo `messages` assinado. `WA_OFICIAL_VERIFY_TOKEN` e `WA_OFICIAL_APP_SECRET` só no `.env` da VPS |
+| Forma de pagamento | cadastrada pelo responsável em 27/11. Sem ela a Meta recusa todo envio (erro 131042) |
+| Perfil | gravado pela API em 27/11: foto (logo branco em fundo preto), recado "Avisos da AP Academia. Atendimento: 11 94071-5006", descrição, endereço, `pirituba@apacademia.com.br`, site, categoria Saúde |
+| Nome de exibição | "AP Academia", **em análise pela Meta** (`PENDING_REVIEW`) na última consulta, 28/11 |
+| PIN de duas etapas | escolhido pelo responsável no registro. É exigido para desfazer |
+
+### O código
+
+| Arquivo | O que faz |
+|---|---|
+| `src/services/whatsapp-oficial.js` | Cliente da Cloud API: `enviarModelo`, `enviarTexto`, `infoDoNumero`, `listarModelos`, `criarModelo` (corpo de texto com campos e botões de resposta rápida), `registrarNumero`, `assinarAvisos`. O erro da Meta sobe com `err.codigo`. **Sem pista, portão nem "digitando"** |
+| `src/services/whatsapp-oficial-regras.js` | Puro: corpo do envio, `assinaturaConfere` (HMAC do corpo CRU), `lerAviso` (mensagem recebida; status com `cobrada` e `categoria`; falha com código). `respondeA` traz o `context.id` da mensagem citada, **não testado** |
+| `src/routes/webhook-meta.js` | `GET` da verificação e `POST` dos avisos. **Só escreve no log** (`[oficial] 📩 / 📬 / ❌`): não grava em tabela, não cria contato nem conversa, não chama a Leia, não responde. `server.js` guarda o `rawBody` só para esta rota |
+| `src/services/informativo-equipe.js` | O informativo do número novo à equipe (abaixo) |
+| `scripts/oficial.js` | `npm run oficial -- status \| modelos \| modelo <tel> [nome] [idioma] [campos…] \| texto <tel> <texto> \| registrar <PIN> \| assinar`. Roda de qualquer máquina com o token |
+| `config.whatsappOficial` | As `WA_OFICIAL_*`. Tudo vazio = tudo desligado. Os dois ids ficam só com os dígitos e a versão em minúscula (ver "O que se aprendeu") |
+
+Testes: `whatsapp-oficial.test.js` (9, com uma Meta de mentira e a rota
+inteira) e `informativo-equipe.test.js` (4).
+
+### Modelos na conta
+
+| Nome | Idioma | Categoria | Estado |
+|---|---|---|---|
+| `aviso_numero_interno` | pt_BR | utility | **aprovado** em 28/11 (submetido em 27/11, ~15h10 UTC). Corpo com `{{1}}` (o nome) e o botão "Recebi" |
+| `3p_direct_integration_test_template` | en_US | utility | aprovado; é o de teste que a Meta cria. `hello_world` NÃO existe nesta conta (erro 132001) |
+
+### O informativo à equipe — LIGADO (`WA_OFICIAL_INFORMATIVO=true` na VPS)
+
+`enviarInformativoDaEquipe`, no ciclo dos encaminhamentos (5 min). Manda o
+`aviso_numero_interno` uma vez a cada pessoa, no horário de trabalho dela
+(decisão do responsável em 28/11):
+
+- quem ativou o EQUIPE (`acomp_equipe`): o horário do Prescrev, por
+  `pessoasNoTurno` — o critério da agenda de testes;
+- gerente e coordenação (config do painel gerencial): dia útil, entre
+  `horaInicio` e `horaFim` dos avisos do painel (10h–20h30).
+
+Quem já recebeu fica em `crm_controle`, chave `oficial:informativo`
+(`{ enviados: { telefone: quando } }`). **É o único registro do envio**: o que
+sai por este número não entra em `wa_messages` nem em `wa_alt_mensagens`.
+
+Previsto para segunda, 30/11: Anselmo 6h, Aline 7h, Vanessa 10h, Lucas
+(gerente) e Larissa (coordenação) 10h, Marcos 15h30, Gustavo 17h45. O
+responsável já recebeu em 28/11 (22h40) e está no marcador. **Conferir na
+segunda**, nas linhas `[oficial]` do log, quem recebeu, quem leu e quem tocou
+em "Recebi" ou respondeu. Depois que todos receberem, a chave pode voltar a
+`false`.
+
+### O que o ensaio mediu
+
+| Envio | Resultado |
+|---|---|
+| Modelo utility fora da janela | entregue em 1–2 s; aviso `cobrada, categoria utility` |
+| Texto livre depois de a pessoa escrever | entregue; aviso `sem cobrança, categoria service` (as primeiras 1.000 respostas do mês são gratuitas) |
+| Mensagem recebida | chega ao webhook assinada, com telefone e nome do perfil |
+| Botão de resposta rápida | o toque chega como mensagem `button` com o texto do botão, e abre a janela de 24 h |
+
+O aviso da Meta diz se cobrou e a categoria, **não o valor**: o custo real
+confere-se na fatura.
+
+### O que se aprendeu (cada item custou uma tentativa)
+
+- **O número de teste da Meta (+1 555…) não entrega no Brasil.** A Meta aceita
+  o envio e depois falha com 130497 ("restricted from messaging users in this
+  country"): é envio entre países. Com o número brasileiro o erro sumiu. A
+  ligação com o número de teste é leitura minha, de fontes de terceiros.
+- **"Aceito" não é "entregue".** A API devolve o id na hora; a falha (130497,
+  131042) só vem depois, no aviso de status. Sem webhook não se sabe por que
+  não chegou.
+- **`WA_OFICIAL_GRAPH_VERSAO` em maiúscula ("V25.0")** dá o erro 2500,
+  "Unknown path components". O `config.js` passa para minúscula.
+- **Id copiado da tela da Meta traz um U+2069 invisível no fim**, que o
+  `trim` não tira: "Object with ID … does not exist" (erro 100). O `config.js`
+  aproveita só os dígitos. No `.env` da VPS o `WA_OFICIAL_PHONE_ID` tem esse
+  caractere, e funciona por causa disso.
+- **O botão do modelo não aparece no WhatsApp do iPad** (aparelho
+  conectado); no celular aparece. Quem lê no tablet abre a janela respondendo
+  por escrito — vale dizer isso no texto do modelo.
+- **Número com histórico de restrição pode ser registrado.** O 98222-6548
+  foi restringido duas vezes em outubro e estava com a sessão `close`; a
+  Meta registrou sem objeção. Era o item 2 do que o plano não tinha confirmado.
+- **No `.env`, nunca imprimir a linha para diagnosticar.** Em 28/11 a linha
+  do token estava sem o `TOKEN=` (o valor no lugar do nome) e um comando que
+  listava "só os nomes" imprimiu o token na sessão. O responsável decidiu
+  mantê-lo. Para conferir variável: `grep -c "^NOME=."`.
+
+### O que mudou no resto do sistema
+
+- **A pesquisa `satisfacao-2026` está PAUSADA** desde 27/11 (396 pendentes,
+  114 enviadas, 35 respostas). O número dela saiu da Evolution: reativar não
+  faz sair nada. Decisão do responsável em 28/11: fica pausada por enquanto.
+- **`EVOLUTION_INSTANCE_ALT=apacademia-pesquisa` continua no `.env` da VPS.**
+  A pista `queue/alt` sobe e avisa no log que o número alternativo está fora
+  do ar. `numero-alternativo.js` e `pesquisa.js` seguem no código, sem número.
+- **Rogério saiu da equipe** e foi apagado de `acomp_equipe` em 28/11 (não
+  estava mais na lista do Prescrev). O contato dele (`wa_contacts` 310)
+  continua com `tipo_contato='equipe'`. Três encaminhamentos ficaram abertos
+  no telefone dele (03/11 "dor ou lesão", assumido; 16/11 e 17/11 "treino de
+  musculação vencendo", `sem_destino` e `na_fila`): **não mexer**, a equipe
+  tem um plano de cobertura em andamento.
+
+### Próximo passo: o acompanhamento neste número
+
+Decisão do responsável em 28/11/2026. Muda o que o plano sugeria (lá o
+acompanhamento era a última fase, num número próprio, e os avisos internos
+ficavam fora da API oficial). Nada disto foi começado. O que quem for fazer
+precisa saber:
+
+**1. Hoje tudo do acompanhamento sai pelo número principal, pela Evolution.**
+Cada frente chama `sendText` (e a ponte, `sendAudio`, `sendMediaBase64` e
+`sendReaction`) de `evolution.js` por conta própria, grava em `wa_messages`
+com o seu `sent_by`, e a resposta entra por `/webhook/evolution`. Não há um
+ponto único de envio: a troca de número é frente a frente, ou por uma camada
+nova atrás da mesma interface (Fase 1 do plano).
+
+**2. As frentes, pelo que pedem da API oficial:**
+
+| Frente | Arquivo | Para quem | Pede resposta? |
+|---|---|---|---|
+| Régua (disparos) | `acompanhamento/envio.js` | aluno | sim, a Leia do acompanhamento conversa |
+| Ativação, relatório em PDF, lembretes de testes e de encontros, convites | `ativacao.js`, `relatorios.js`, `agenda-testes.js`, `encontros.js` | aluno | sim |
+| Briefing de encaminhamento | `encaminhamentos.js` (`bot:briefing`) | professor, depois coordenador | **sim**: 1/2/3 ou citando a mensagem |
+| Ponte professor–aluno | `ponte.js` (`bot:ponte`) | os dois lados | **sim**, e depende da mensagem CITADA; leva áudio, foto e vídeo |
+| Porta EQUIPE (ativar, ajuda) | `equipe.js`, `webhook.js` | quem escreveu | é resposta |
+| Agenda de testes, avisos da avaliação | `agenda-testes.js` (`bot:agenda_testes`) | professor no turno | não |
+| Agenda de encontros | `encontros.js` (`bot:agenda_encontros`) | professor no turno | não (desligada) |
+| Lembrete da PA | `pa.js` (`bot:pa`) | professor | não (desligado) |
+| Falha do sync de sessões | `aviso-sessoes.js` | responsável | não (e não grava em `wa_messages`) |
+| Painel gerencial e retorno da aula | `gerencia.js`, `retorno-aula.js` (`bot:gerencia`) | gerente, coordenação, consultor | **sim** (não é do acompanhamento, mas é mensagem interna) |
+
+As quatro que só avisam a equipe são as mais simples de mudar. As que pedem
+resposta exigem que `/webhook/meta` deixe de só escrever no log e entregue a
+mensagem ao mesmo tratamento que hoje vem da Evolution.
+
+**3. O que a API oficial impõe e a Evolution não:**
+
+- **Janela de 24 h.** Texto livre só a quem escreveu ao número nas últimas
+  24 h (erro 131047 fora disso). Fora da janela, só modelo aprovado. A régua
+  tem **139 modelos** (106 de rotina) e quase todo disparo dela é fora da
+  janela; os avisos à equipe são textos longos e variáveis. O mecanismo
+  ensaiado: um modelo curto com botão ("você tem um aviso"); o toque ou a
+  resposta abre a janela e o texto completo segue livre e sem custo. Ninguém
+  desenhou isso para a régua do aluno.
+- **Categoria é a Meta que dá.** Incentivo tende a virar marketing
+  (R$ 0,3217 contra R$ 0,035 do utility). Projeção do plano para 580 adultos:
+  de R$ 85 a R$ 515 por mês.
+- **Limite diário de pessoas fora da janela.** A conta nova começa em 250; o
+  `status` ainda mostra o limite vazio. A verificação da empresa sobe para
+  2.000.
+- **O aluno conhece o número principal.** O 98222-6548 é desconhecido para
+  ele; a primeira mensagem tem de dizer quem é. E hoje o perfil diz "Avisos…
+  Não há atendimento por aqui": se a Leia do acompanhamento for conversar por
+  este número, o recado e a descrição precisam mudar.
+- **Mídia recebida vem por id**, com endereço que vence em 5 minutos.
+  Transcrição de áudio e descrição de imagem seguem iguais depois do download.
+- **Mensagem citada**: o aviso traz `context.id` (lido como `respondeA`). A
+  ponte e o briefing dependem disso, e **não foi testado**.
+- **Onde gravar.** O que sai por este número hoje não vai a tabela nenhuma.
+  `wa_messages` é o livro do número principal (teto, painel, histórico da
+  Leia); `wa_alt_mensagens` é o do número alternativo na Evolution, por
+  instância. Decidir antes de mover a primeira frente.
+- **Sem pista nem portão.** O cliente oficial envia direto. O ritmo deixou
+  de ser risco de restrição, mas o teto de gasto do plano (R$ 400/mês, por
+  categoria, lido do aviso de entrega) não existe ainda.
+
+**4. Não foi feito:** o ensaio de desfazer cronometrado (saída do piloto no
+plano); a verificação da empresa na Meta; nenhum modelo da régua submetido.
+
+**5. Deploy.** `git pull` e `docker compose up -d --build --no-deps backend`
+em `/var/www/apac-ia-sales`. Mudou só o `.env`? `docker compose up -d
+--no-deps backend` (editar o arquivo sem recriar não vale).
 
 ## O lembrete de aferir a PA no dia da sessão (25/11/2026) — no ar, desligado (`7bdd51c`)
 
