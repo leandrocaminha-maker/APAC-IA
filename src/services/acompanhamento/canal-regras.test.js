@@ -152,8 +152,11 @@ test('a régua: só a reavaliação e o resultado têm modelo que é a mensagem'
   const comProf = { ...ficha, marcadores: { professor: 'rafael lima' } };
   assert.deepEqual(pedidoDaSituacao('rotina', comProf), { modelo: MODELOS.atualizacao, campos: ['Ana', 'Rafael', 'a sua rotina de treinos'] });
   assert.deepEqual(pedidoDaSituacao('ausencia', ficha).campos, ['Ana', 'a equipe da AP', 'os seus treinos']);
-  assert.equal(textoDoModelo(MODELOS.atualizacao, pedidoDaSituacao('lembrete_agendamento', comProf).campos),
-    'Olá, Ana, conforme você pediu ao se inscrever no programa de acompanhamento com Rafael, há uma nova atualização sobre o agendamento dos seus treinos da semana. Deseja ver agora?');
+  assert.equal(textoDoModelo(MODELOS.atualizacao, pedidoDaSituacao('ciclo_em_risco', comProf).campos),
+    'Olá, Ana, conforme você pediu ao se inscrever no programa de acompanhamento com Rafael, há uma nova atualização sobre o seu ciclo de musculação. Deseja ver agora?');
+  // O lembrete de agendar é do início desde 30/11/2026: tem aviso próprio.
+  assert.equal(textoDoModelo(MODELOS.orientacoesInicio, pedidoDaSituacao('lembrete_agendamento', comProf).campos),
+    'Oi, Ana! Separei as orientações da semana do seu programa com Rafael na AP Academia. Toque em *Receber* ou responda por aqui que eu te mando.');
   assert.equal(pedidoDaSituacao('reavaliacao', { aluno: {} }), null);
 });
 
@@ -173,4 +176,40 @@ test('o aceite pelo número novo pede para salvar o número e diz onde é o aten
   assert.ok(novo.startsWith(antigo));
   assert.match(novo, /Salva este número nos seus contatos/);
   assert.match(novo, /11 94071-5006/);
+});
+
+// O início do acompanhamento (30/11/2026): modelos próprios, no padrão que a Meta mantém utility.
+test("início: primeira ida vira o modelo completo do programa pronto", () => {
+  const ficha = { aluno: { primeiro_nome: "Ana" }, marcadores: { professor: "Rafael Souza" } };
+  const p = pedidoDaSituacao("primeira_ida", ficha);
+  assert.equal(p.modelo.nome, "acomp_programa_pronto");
+  assert.deepEqual(p.campos, ["Ana", "Rafael"]);
+  assert.equal(p.modelo.completo, true);
+});
+
+test("início: boas-vindas e lembrete de agendar vão no aviso das orientações", () => {
+  const ficha = { aluno: { primeiro_nome: "Ana" } };
+  assert.deepEqual(pedidoDaSituacao("boas_vindas", ficha).campos, ["Ana", "do começo", "a equipe da AP"]);
+  assert.equal(pedidoDaSituacao("lembrete_agendamento", ficha).modelo.nome, "acomp_orientacoes_inicio");
+});
+
+test("início: a rotina só é do início nas primeiras semanas", () => {
+  const nova = { aluno: { primeiro_nome: "Ana" }, fase: { lembrete_agendamento: true } };
+  const antiga = { aluno: { primeiro_nome: "Ana" }, fase: {} };
+  assert.equal(pedidoDaSituacao("rotina", nova).modelo.nome, "acomp_orientacoes_inicio");
+  assert.equal(pedidoDaSituacao("rotina", antiga).modelo.nome, "acomp_atualizacao_do_programa");
+  assert.equal(pedidoDaSituacao("ausencia", nova).modelo.nome, "acomp_atualizacao_do_programa");
+});
+
+test("início: sem aprovação na Meta, cai no aviso geral", () => {
+  const pedido = pedidoDaSituacao("primeira_ida", { aluno: { primeiro_nome: "Ana" } });
+  const f = formaDoEnvio({ aberta: false, pedido, aprovados: new Set(["acomp_atualizacao_do_programa"]), nome: "Ana" });
+  assert.equal(f.forma, "aviso");
+  assert.equal(f.modelo.nome, "acomp_atualizacao_do_programa");
+});
+
+test("início: os dois modelos passam nas regras da Meta e os botões são lidos", () => {
+  for (const m of [MODELOS.programaPronto, MODELOS.orientacoesInicio]) assert.deepEqual(problemasDoModelo(m), []);
+  assert.equal(ehToqueQueSoConfirma(MODELOS.programaPronto.botoes[0]), true);
+  assert.equal(ehToqueDeLiberar(MODELOS.orientacoesInicio.botoes[0]), true);
 });

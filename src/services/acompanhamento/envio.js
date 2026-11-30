@@ -34,7 +34,7 @@ import { estaSuprimido, hojeSP } from '../campanhas.js';
 import { limiteEnvio } from '../limite-envio.js';
 import { SENT_BY_REGUA } from './conversa.js';
 import { enviarAoAluno, envioAosAlunosPausado, peloOficial } from './canal.js';
-import { MODELOS, pedidoDaAtualizacao } from './canal-regras.js';
+import { MODELOS, pedidoDaAtualizacao, pedidoDoInicio } from './canal-regras.js';
 import { primeiroNome } from './render.js';
 
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -53,9 +53,12 @@ export function pedidoDaSituacao(situacao, ficha) {
     return { modelo: MODELOS.reavaliacao, campos: [nome, ddmm(ficha.proxima_avaliacao)] };
   }
   if (situacao === 'resultado_reavaliacao') return { modelo: MODELOS.resultado, campos: [nome] };
-  return pedidoDaAtualizacao({
-    nome, situacao, professor: primeiroNome(ficha.marcadores?.professor ?? ficha.professor?.nome ?? ''),
-  });
+  const professor = primeiroNome(ficha.marcadores?.professor ?? ficha.professor?.nome ?? '');
+  // O início tem modelos próprios (30/11/2026). Sem aprovação na Meta, o
+  // envio cai no aviso geral, como antes (`formaDoEnvio`).
+  const inicio = pedidoDoInicio({ nome, professor, situacao, primeirasSemanas: Boolean(ficha.fase?.lembrete_agendamento) });
+  if (inicio) return inicio;
+  return pedidoDaAtualizacao({ nome, situacao, professor });
 }
 
 const DIA_MS = 86_400_000;

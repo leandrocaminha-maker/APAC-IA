@@ -215,6 +215,62 @@ Object.assign(MODELOS, {
 });
 MODELOS.avisoEquipe.aposentado = true;
 
+Object.assign(MODELOS, {
+  // O INÍCIO do acompanhamento (30/11/2026, pedido do responsável: priorizar
+  // relatório, testes, encontros e início). Relatório, testes, encontros,
+  // reavaliação e ativação já tinham modelo utility; o início caía no aviso
+  // geral da régua, que a Meta classificou como marketing. Escritos pelo
+  // padrão do que ela manteve utility: o fato concreto de um serviço que a
+  // pessoa contratou, sem chamada para vir, sem elogio, sem ausência.
+  //
+  // primeira_ida: o programa ficou pronto e a pessoa ainda não foi. O texto
+  // da régua ("qual dia fica mais fácil pra você vir?") é convite; o modelo
+  // diz só que está pronto e como começa.
+  programaPronto: {
+    nome: 'acomp_programa_pronto',
+    completo: true,
+    corpo: 'Oi, {{1}}! O seu programa de treino com {{2}} está pronto na AP Academia. ' +
+      'No primeiro treino, é só procurar a equipe, que a gente te orienta.',
+    campos: ['nome', 'professor'],
+    exemplos: ['Fernanda', 'Rafael'],
+    botoes: [BOTAO.combinado],
+  },
+  // As primeiras semanas (boas-vindas fora da janela, lembrete de agendar e
+  // a rotina da adesão): um aviso que diz DE QUE são as orientações, no
+  // molde do `avaliacao_orientacoes`, que a Meta manteve utility.
+  orientacoesInicio: {
+    nome: 'acomp_orientacoes_inicio',
+    completo: false,
+    corpo: 'Oi, {{1}}! Separei as orientações {{2}} do seu programa com {{3}} na AP Academia. ' +
+      `Toque em *${BOTAO.receberAvaliacao}* ou responda por aqui que eu te mando.`,
+    campos: ['nome', 'assunto', 'professor'],
+    exemplos: ['Fernanda', 'da semana', 'Rafael'],
+    botoes: [BOTAO.receberAvaliacao],
+  },
+});
+
+/** {{2}} do aviso do início, por situação. */
+export const ORIENTACAO_DO_INICIO = {
+  boas_vindas: 'do começo',
+  lembrete_agendamento: 'da semana',
+  rotina: 'da semana',
+};
+
+/**
+ * O modelo do INÍCIO para uma situação, ou null (segue o aviso geral).
+ * `primeirasSemanas` é a ficha dizendo que o aluno está nas 3 primeiras
+ * semanas (`fase.lembrete_agendamento`): só aí a rotina é "do início". PURA.
+ */
+export function pedidoDoInicio({ nome, professor, situacao, primeirasSemanas = false }) {
+  const n = String(nome ?? '').trim();
+  if (!n) return null;
+  const prof = String(professor ?? '').trim() || SEM_PROFESSOR;
+  if (situacao === 'primeira_ida') return { modelo: MODELOS.programaPronto, campos: [n, prof] };
+  if (situacao === 'rotina' && !primeirasSemanas) return null;
+  const assunto = ORIENTACAO_DO_INICIO[situacao];
+  return assunto ? { modelo: MODELOS.orientacoesInicio, campos: [n, assunto, prof] } : null;
+}
+
 const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 
 /** Os campos do aviso à equipe: o nome, a saudação do turno, o dia (em São Paulo) e o assunto. PURA. */
