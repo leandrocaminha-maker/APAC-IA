@@ -70,6 +70,8 @@ export function canalDoAluno() {
   return oficialLigado(config.acompanhamento.canal) ? CANAL_OFICIAL : CANAL_EVOLUTION;
 }
 export const peloOficial = () => canalDoAluno() === CANAL_OFICIAL;
+/** Os avisos da avaliação saem pelo oficial? `AVALIACAO_CANAL`, ou o canal do aluno quando vazia. */
+export const avaliacaoPeloOficial = () => oficialLigado(config.avaliacao.canal || config.acompanhamento.canal);
 /** O que vai à equipe sai pelo oficial? */
 export const equipePeloOficial = () => oficialLigado(config.acompanhamento.canalEquipe);
 
@@ -226,11 +228,11 @@ async function enviarLivre(phone, item) {
  * @param {string} [p.chave] - O que este envio substitui entre os retidos. Padrão: a mensagem da vez.
  * @returns {Promise<{id: string|null, canal: string, forma: 'livre'|'modelo'|'aviso'}>}
  */
-export async function enviarAoAluno({ phone, texto, sentBy, metadata = {}, nome = null, pedido = null, documento = null, abertura = false, chave = null }) {
+export async function enviarAoAluno({ phone, texto, sentBy, metadata = {}, nome = null, pedido = null, documento = null, abertura = false, chave = null, oficial = peloOficial() }) {
   const contentType = documento ? 'document' : 'text';
   const meta = documento ? { ...metadata, arquivo: documento.nome } : metadata;
 
-  if (!peloOficial()) {
+  if (!oficial) {
     let r;
     if (documento) {
       const arquivo = await baixarRelatorio(documento.relatorioId);

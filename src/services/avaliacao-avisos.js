@@ -45,7 +45,7 @@ import { logger } from '../lib/logger.js';
 import { supabase } from '../lib/supabase.js';
 import { normalizePhone } from './evolution.js';
 import { getOrCreateContact } from './contacts.js';
-import { enviarAoAluno, peloOficial } from './acompanhamento/canal.js';
+import { avaliacaoPeloOficial, enviarAoAluno } from './acompanhamento/canal.js';
 import { ASSUNTO_DA_AVALIACAO, MODELOS } from './acompanhamento/canal-regras.js';
 import { estaNaJanela } from './followup.js';
 import { recomeco } from './recomeco.js';
@@ -275,7 +275,7 @@ export async function enviarAvisos({ agora = new Date() } = {}) {
     // o envio falharia e o aviso gastaria as tentativas. Segue `pendente`, e
     // o que passar do prazo é cancelado como sempre. No ensaio (`envio`
     // desligado) nada vai ao WhatsApp, e nada muda.
-    if (c.envio && !peloOficial()) {
+    if (c.envio && !avaliacaoPeloOficial()) {
       const situacao = await recomeco.situacao(agora);
       if (situacao.ativo && situacao.dia == null) {
         if (Date.now() - avisouRecomecoEm > 60 * 60_000) {
@@ -330,7 +330,7 @@ export async function enviarAvisos({ agora = new Date() } = {}) {
         }
 
         // Fora do teto do número (decisão de 03/11/2026, `limite-envio.js`).
-        if (feitos > 0 && !peloOficial()) await esperar(20_000 + Math.random() * 20_000);
+        if (feitos > 0 && !avaliacaoPeloOficial()) await esperar(20_000 + Math.random() * 20_000);
 
         const contato = await getOrCreateContact(aviso.phone, aviso.nome_completo ?? null);
         // Quem compra a avaliação é aluno: a resposta abre atendimento de
@@ -346,6 +346,7 @@ export async function enviarAvisos({ agora = new Date() } = {}) {
         const nome = primeiroNome(aviso.nome) || null;
         await enviarAoAluno({
           phone: aviso.phone, texto, sentBy: SENT_BY_AVALIACAO, abertura: true, nome, chave: `avaliacao:${aviso.etapa}`,
+          oficial: avaliacaoPeloOficial(),
           pedido: nome ? { modelo: MODELOS.avaliacao, campos: [nome, ASSUNTO_DA_AVALIACAO[aviso.etapa] ?? 'uma mensagem'] } : null,
           metadata: { avaliacao: aviso.etapa, aviso: aviso.id },
         });

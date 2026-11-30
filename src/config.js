@@ -509,6 +509,12 @@ export const config = {
     // Com false nada é registrado: a venda e a automação passam como antes.
     habilitado: env('AVALIACAO_AVISOS_HABILITADO', 'true') === 'true',
 
+    // Por qual número os avisos saem: `oficial` ou `evolution`. Vazio segue o
+    // canal do aluno (ACOMPANHAMENTO_CANAL). Separada em 30/11/2026: o modelo
+    // da avaliação foi aprovado como utility e ela vai ao número oficial antes
+    // do resto do acompanhamento, sem levar junto a ponte e a régua.
+    canal: env('AVALIACAO_CANAL', '').trim().toLowerCase(),
+
     // Envio de VERDADE. Com false (o padrão), cada aviso chega à hora dele
     // como 'simulado', com o texto que sairia — para conferir antes de ligar.
     envio: env('AVALIACAO_AVISOS_ENVIO', 'false') === 'true',
