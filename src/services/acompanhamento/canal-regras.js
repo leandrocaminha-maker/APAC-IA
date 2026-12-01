@@ -494,6 +494,36 @@ export function ehToqueDeLiberar(texto) {
 }
 
 /**
+ * Quem recebeu aviso da avaliação pelo número oficial e escreveu de volta vai
+ * à consultora (PURO)? Até 01/12/2026 recebia o aviso fixo "chama no número
+ * principal", e uma pergunta de verdade ("Precisa responder hj?") ficava sem
+ * resposta. Não vai: o toque num botão, nem a resposta que só pediu o que
+ * estava retido ("Oi, pode mandar") — a não ser que pergunte algo.
+ */
+export function avaliacaoVaiAConsultora({ texto, liberouAgora = false, avisoRecente = false, conversaHumana = false }) {
+  if (!avisoRecente || conversaHumana) return false;
+  const t = String(texto ?? '').trim();
+  if (!t || ehToqueDeLiberar(t) || ehToqueQueSoConfirma(t) || ehSaudacao(t) || /^recebi\b/i.test(t)) return false;
+  if (liberouAgora && !t.includes('?')) return false;
+  return true;
+}
+
+/**
+ * Só um cumprimento ("Oi", "Olá!", "Bom dia 😊") — PURO. O cartão do balcão
+ * (01/12/2026) pede ao aluno que salve o número e mande um "Oi": isso não é
+ * pergunta para a consultora, é o número sendo salvo.
+ */
+export function ehSaudacao(texto) {
+  const t = String(texto ?? '').trim().toLowerCase()
+    .replace(/[\s!.,;~]+/g, ' ').replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').trim();
+  return /^(oi+e?|ol[aá]|opa|e a[ií]|bom dia|boa tarde|boa noite)( (tudo bem|td bem|tudo bom))?( (oi+|ol[aá]))?$/.test(t)
+    || /^(oi+|ol[aá]) (bom dia|boa tarde|boa noite)$/.test(t);
+}
+
+/** Por quanto tempo depois do aviso da avaliação a resposta ainda é sobre ele. */
+export const JANELA_DA_AVALIACAO_MS = 7 * 86_400_000;
+
+/**
  * O número como o WhatsApp o conhece pode vir sem o nono dígito; a inscrição
  * guarda como chegou da primeira vez. As duas grafias de um celular do
  * Brasil, para procurar pelas duas.

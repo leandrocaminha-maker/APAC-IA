@@ -8,7 +8,7 @@ import { ehPedidoDePausa } from './conversa.js';
 import { textoDoAceite } from './comandos.js';
 import { pedidoDaSituacao } from './envio.js';
 import { pedidoDoConvite } from './encontros.js';
-import { assuntoDoAviso, camposDaEquipe, MODELOS_DA_REGUA } from './canal-regras.js';
+import { assuntoDoAviso, avaliacaoVaiAConsultora, ehSaudacao, camposDaEquipe, MODELOS_DA_REGUA } from './canal-regras.js';
 
 test('os modelos da régua em ensaio passam nas regras da Meta, sem repetir nome', () => {
   const nomes = new Set(Object.values(MODELOS).map(m => m.nome));
@@ -212,4 +212,27 @@ test("início: os dois modelos passam nas regras da Meta e os botões são lidos
   for (const m of [MODELOS.programaPronto, MODELOS.orientacoesInicio]) assert.deepEqual(problemasDoModelo(m), []);
   assert.equal(ehToqueQueSoConfirma(MODELOS.programaPronto.botoes[0]), true);
   assert.equal(ehToqueDeLiberar(MODELOS.orientacoesInicio.botoes[0]), true);
+});
+
+test("avaliação: pergunta depois do aviso vai à consultora", () => {
+  assert.equal(avaliacaoVaiAConsultora({ texto: "Precisa responder hj ?", avisoRecente: true }), true);
+  assert.equal(avaliacaoVaiAConsultora({ texto: "Já respondi a avaliação e mandei", avisoRecente: true }), true);
+});
+
+test("avaliação: toque, recebi e o pedido do retido não vão à consultora", () => {
+  assert.equal(avaliacaoVaiAConsultora({ texto: BOTAO.receberAvaliacao, avisoRecente: true }), false);
+  assert.equal(avaliacaoVaiAConsultora({ texto: "Recebi, obrigada", avisoRecente: true }), false);
+  assert.equal(avaliacaoVaiAConsultora({ texto: "Oi ! Pode mandar", avisoRecente: true, liberouAgora: true }), false);
+  assert.equal(avaliacaoVaiAConsultora({ texto: "Oi, pode mandar? É pra hoje?", avisoRecente: true, liberouAgora: true }), true);
+});
+
+test("avaliação: sem aviso recente ou já com a consultora, segue o caminho de antes", () => {
+  assert.equal(avaliacaoVaiAConsultora({ texto: "Precisa responder hj ?", avisoRecente: false }), false);
+  assert.equal(avaliacaoVaiAConsultora({ texto: "Precisa responder hj ?", avisoRecente: true, conversaHumana: true }), false);
+});
+
+test("cartão do balcão: o Oi é cumprimento e não vai à consultora", () => {
+  for (const t of ["Oi", "oi!", "Oii", "Olá", "Bom dia 😊", "Oi, boa tarde", "Oi tudo bem", "Boa noite!"]) assert.equal(ehSaudacao(t), true, t);
+  for (const t of ["Oi ! Pode mandar", "Precisa responder hj ?", "Oi, que horas é a avaliação?", "Receber"]) assert.equal(ehSaudacao(t), false, t);
+  assert.equal(avaliacaoVaiAConsultora({ texto: "Oi", avisoRecente: true }), false);
 });

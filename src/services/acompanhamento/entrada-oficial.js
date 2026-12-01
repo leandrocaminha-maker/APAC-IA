@@ -43,7 +43,10 @@ import { lerComandoEquipe, mesmoNumero } from './comandos.js';
 import { SENT_BY_LEIA, ehPedidoDePausa } from './conversa.js';
 import { SENT_BY_PONTE, textoDeEspera } from './ponte-regras.js';
 import { contatoDoNumero, descartarRetidos, responderNoOficial, soltarRetidos } from './canal.js';
-import { CANAL_OFICIAL, ehToqueDeLiberar, ehToqueQueSoConfirma } from './canal-regras.js';
+import {
+  CANAL_OFICIAL, JANELA_DA_AVALIACAO_MS, avaliacaoVaiAConsultora, ehSaudacao, ehToqueDeLiberar, ehToqueQueSoConfirma, grafiasDoNumero,
+} from './canal-regras.js';
+import { funil } from '../funil.js';
 
 const ESPERA_DOS_BALOES_MS = 12_000;
 const DIA_MS = 86_400_000;
@@ -59,7 +62,41 @@ export const TEXTOS = {
   /** A quem escreve a este número sem ser do acompanhamento. */
   foraDoAcompanhamento: (numero) => 'Oi! Este é o número dos avisos da AP Academia. ' +
     `Pra falar com a nossa equipe, chama no ${numero}: https://wa.me/${paraLink(numero)}`,
+  /** A quem recebeu aviso da avaliação e escreveu: a consultora responde pelo número de atendimento. */
+  avaliacaoComAConsultora: (numero) => 'Recebi sua mensagem! Passei para a nossa equipe, ' +
+    `que te responde pelo número de atendimento, o ${numero}.`,
+  /** O "Oi" do cartão do balcão, de quem não está no acompanhamento. */
+  numeroSalvo: 'Oi! Tudo certo por aqui 👍 É por este número que chegam as orientações da sua avaliação física na AP Academia. ' +
+    'Fica de olho: elas chegam antes da avaliação.',
 };
+
+/** O aviso da avaliação mais recente enviado a este número, nos últimos dias, ou null. */
+async function avisoDaAvaliacaoRecente(phone, agora = new Date()) {
+  const desde = new Date(agora.getTime() - JANELA_DA_AVALIACAO_MS).toISOString();
+  const { data, error } = await supabase.from('aval_avisos')
+    .select('id_member, nome, etapa, sessao_em, professor')
+    .in('phone', grafiasDoNumero(phone)).eq('status', 'enviado').gte('enviado_em', desde)
+    .order('enviado_em', { ascending: false }).limit(1).maybeSingle();
+  if (error) { logger.warn('[oficial] Aviso da avaliação não lido:', error.message); return null; }
+  return data ?? null;
+}
+
+const ETAPA_DA_AVALIACAO = { venda: 'pós-venda', vespera: 'véspera' };
+
+/** A mensagem vira atendimento da consultora: handoff, etapa do funil e um aviso curto ao aluno. */
+async function levarAvaliacaoAConsultora({ contato, conversa, texto, aviso, responder }) {
+  const quando = aviso.sessao_em
+    ? `, avaliação em ${new Date(aviso.sessao_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}` +
+      (aviso.professor ? ` com ${aviso.professor}` : '')
+    : '';
+  const motivo = `[avaliação] ${aviso.nome ?? contato.name ?? ''} (membro ${aviso.id_member}) respondeu no número oficial ` +
+    `ao aviso de ${ETAPA_DA_AVALIACAO[aviso.etapa] ?? aviso.etapa}${quando}: "${texto.slice(0, 300)}". ` +
+    'Responder pelo número de atendimento.';
+  await handoffToHuman(conversa.id, contato.id, motivo);
+  await funil.aoAbrirHandoff(contato, motivo).catch(err => logger.warn('[oficial] Funil do handoff:', err.message));
+  logger.info(`[oficial] Resposta à avaliação levada à consultora: membro ${aviso.id_member}`);
+  await responder(TEXTOS.avaliacaoComAConsultora(config.whatsapp.numeroPrincipal), 'bot', { handoff: true, motivo_handoff: motivo });
+}
 
 function paraLink(numero) {
   const d = String(numero ?? '').replace(/\D/g, '');
@@ -216,6 +253,22 @@ export async function tratarMensagem(item) {
 
     const inscricao = await ativacao.inscricaoDoNumero(phone);
     if (!inscricao || inscricao.status === 'pendente') {
+      // Quem recebeu aviso da avaliação e escreveu algo além de "pode mandar"
+      // fala com a consultora (01/12/2026), não com o aviso fixo.
+      const aviso = await avisoDaAvaliacaoRecente(phone);
+      if (aviso && avaliacaoVaiAConsultora({
+        texto, liberouAgora: !!liberado?.entregues, avisoRecente: true, conversaHumana: conversa.status === 'human',
+      })) {
+        await levarAvaliacaoAConsultora({ contato, conversa, texto, aviso, responder });
+        return;
+      }
+      // Já com a consultora: fica gravado na conversa, sem o aviso fixo.
+      if (aviso && conversa.status === 'human') return;
+      // O "Oi" do cartão do balcão: o número foi salvo, e a resposta diz para que ele serve.
+      if (ehSaudacao(texto)) {
+        if (!liberado?.entregues && podeAvisar(phone)) await responder(TEXTOS.numeroSalvo, 'bot', { cartao_balcao: true });
+        return;
+      }
       // Quem só recebeu o que esperava (o link da avaliação) não precisa do aviso fixo.
       if (!liberado?.entregues && podeAvisar(phone)) await responder(TEXTOS.foraDoAcompanhamento(config.whatsapp.numeroPrincipal));
       return;
