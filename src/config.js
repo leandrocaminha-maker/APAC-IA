@@ -420,6 +420,11 @@ export const config = {
     // gerência, retorno da aula): `oficial` passa tudo ao segundo número. É
     // chave separada da do aluno para a equipe poder ir primeiro.
     canalEquipe: env('EQUIPE_CANAL', 'evolution').trim().toLowerCase(),
+    // Ensaio da equipe no oficial (01/12/2026): com telefones aqui (vírgula),
+    // só eles saem pelo oficial; o resto da equipe segue no principal. Vazia,
+    // vale para a equipe inteira.
+    canalEquipeSoPara: env('EQUIPE_CANAL_SO_PARA', '')
+      .split(',').map(t => t.replace(/\D/g, '').slice(-8)).filter(t => t.length === 8),
 
     // O informativo da mudança de número a quem JÁ ativou o acompanhamento
     // (`informativo-alunos.js`): uma vez a cada inscrição ativa, na janela

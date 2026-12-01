@@ -385,7 +385,8 @@ async function lerListas() {
 export async function destinoOficial(phone) {
   const oito = String(phone ?? '').replace(/\D/g, '').slice(-8);
   if (oito.length < 8) return null;
-  if (equipePeloOficial()) {
+  const soPara = config.acompanhamento.canalEquipeSoPara ?? [];
+  if (equipePeloOficial() && (!soPara.length || soPara.includes(oito))) {
     const l = await lerListas();
     if (l.equipe.has(oito)) return { tipo: 'equipe', nome: l.equipe.get(oito).nome };
     if (await papelDoNumero(phone).catch(() => null)) return { tipo: 'equipe', nome: null };
