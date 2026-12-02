@@ -17,7 +17,21 @@
 > Para os achados de prompt e base — aplicados e pendentes — ver
 > [REVISAO-PROMPT.md](REVISAO-PROMPT.md).
 
-## O gatilho do aluno e a régua como conversa (02/12/2026)
+## O gatilho do aluno e a régua como conversa (02/12/2026) — ARMADO desde 12h04 (`3a556b2`)
+
+**Deploy em 02/12/2026 às 12h04.** No `.env` da VPS: `ACOMPANHAMENTO_CANAL=oficial`,
+`ACOMPANHAMENTO_ENVIO_ALUNOS=true` (era `false`) e
+`ACOMPANHAMENTO_GATILHO_MODELO=relat_agenda_atividades`; cópia anterior em
+`.env.bak-gatilho-alunos-2026-12-02`. Conferido no container: o modelo estava
+`PENDING · UTILITY`, o gatilho ESPERANDO, e o efeito era o de antes — aluno no
+número principal e envio pausado; equipe e avisos da avaliação seguem no
+oficial. O Prescrev foi publicado no mesmo dia (`8adb1157`), e o APAC já lia
+de lá os textos novos. Na hora havia 29 inscrições ativas e 8 disparos da
+régua pendentes do dia.
+
+**Conferir depois:** `docker compose exec backend npm run oficial -- gatilho`,
+e no log a linha `🔔 GATILHO DISPARADO`.
+
 
 **Decisões do responsável em 02/12.** Ele criou no painel da Meta o modelo
 `relat_agenda_atividades` ("Olá, {{nome}} — Há novas informações no seu
