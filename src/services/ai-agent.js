@@ -351,7 +351,12 @@ function buildDynamicContext(contactInfo = {}) {
   // Por isso só o `false` vira afirmação. Reportar "Sim" como fato faria o
   // agente abrir toda conversa em modo venda — inclusive com aluno matriculado,
   // que é a maioria do volume esperado no número principal da academia.
-  if (contactInfo.is_prospect === false) {
+  //
+  // `tipo_contato === 'aluno'` (02/12/2026) é o segundo sinal: fica gravado no
+  // contato por quem comprou a avaliação, por contrato ativo visto no EVO, pelo
+  // consultor no painel ou por você mesma numa conversa anterior. Sem ele, a
+  // Denise (lead 1452), aluna desde 10/11, era recebida como "não confirmado".
+  if (contactInfo.is_prospect === false || contactInfo.tipo_contato === 'aluno') {
     linhas.push('- É prospect: Não — já é aluno matriculado (confirmado)');
   } else {
     linhas.push(
@@ -524,7 +529,7 @@ export async function processMessage({
   const fixados = await modulosFixados(conversationId);
   let modulos = detectarModulos({
     textos: [...history.map(m => m.content), message],
-    isProspect: contactInfo.is_prospect,
+    isProspect: contactInfo.tipo_contato === 'aluno' ? false : contactInfo.is_prospect,
     fixados,
   });
 

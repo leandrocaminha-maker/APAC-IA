@@ -726,7 +726,34 @@ const handlers = {
       };
     }
 
-    const { lead } = await leadDaConversa(contexto);
+    const { lead, contato } = await leadDaConversa(contexto);
+
+    // Contrato ativo no EVO vale mais que a leitura da conversa.
+    //
+    // A Denise (lead 1452) comprou o plano no balcão em 10/11/2026 e o
+    // contato dela nasceu como aluno. No dia seguinte chegou a resposta
+    // automática do consultório dela, e a classificação "na dúvida, é lead"
+    // a levou para a venda — de onde saíram lembrete de experimental e
+    // "como foi a aula?" a cada treino. Quem tem cadastro de aluno só vira
+    // lead depois de o EVO dizer que o contrato não está ativo; EVO fora do
+    // ar, fica como está.
+    const idMember = Number(lead.evo_id_member || contato.evo_member_id || 0);
+    if (tipo === 'lead' && idMember > 0) {
+      const situacao = await evoClient.situacaoDoMembro(idMember).catch(() => null);
+      if (!situacao || !situacao.reativavel) {
+        if (situacao) {
+          await funil.definirTipoDeContato(lead, 'aluno', { actor: 'sistema', motivo: 'contrato ativo no EVO' });
+        }
+        return {
+          success: true,
+          tipo: situacao ? 'aluno' : (lead.tipo_contato || 'lead'),
+          mensagem: situacao
+            ? 'O cadastro desta pessoa no EVO tem contrato ativo: ela JÁ É ALUNA, e o atendimento ficou como `aluno`. ' +
+              'Não conduza como venda nem trate as aulas dela como experimentais. Não chame de novo nesta conversa.'
+            : 'Não deu para conferir o cadastro agora; a classificação ficou como estava. Siga a conversa normalmente.',
+        };
+      }
+    }
 
     await funil.definirTipoDeContato(lead, tipo, {
       actor: 'leia',

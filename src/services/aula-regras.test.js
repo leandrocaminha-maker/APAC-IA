@@ -146,6 +146,38 @@ test('aula de antes do dia da conhecida não conta', () => {
   assert.equal(situacaoDaAula(sessoes, { conhecida: '2026-11-09 16:20', agora: sp('2026-11-08T10:00:00') }).situacao, 'cancelada');
 });
 
+// ── Aluno com contrato ativo: a agenda é o treino dele ──
+
+test('Denise: com contrato, a aula feita é mantida mesmo com treino marcado depois', () => {
+  const sessoes = [
+    reserva('2026-11-19', '07:15', 'Musculação', { isFinalized: true }),
+    reserva('2026-11-25', '08:00', 'Alongamento + Core'),
+  ];
+  const p = { conhecida: '2026-11-19 07:15', agora: sp('2026-11-23T10:00:00') };
+  assert.equal(situacaoDaAula(sessoes, p).situacao, 'remarcada');
+  const r = situacaoDaAula(sessoes, { ...p, comContrato: { atividade: 'Musculação' } });
+  assert.equal(r.situacao, 'mantida');
+  assert.equal(r.sessao, sessoes[0]);
+});
+
+test('com contrato, a aula que saiu da agenda só é remarcada para a mesma atividade, por vir', () => {
+  const agora = sp('2026-12-03T10:00:00');
+  const conhecida = '2026-12-04 19:00';
+  const comContrato = { atividade: 'Natação Adulto' };
+  const treino = reserva('2026-12-05', '07:15', 'Musculação');
+  assert.equal(situacaoDaAula([treino], { conhecida, agora, comContrato }).situacao, 'cancelada');
+
+  const r = situacaoDaAula([treino, reserva('2026-12-08', '19:00', 'natacao  adulto')], { conhecida, agora, comContrato });
+  assert.equal(r.situacao, 'remarcada');
+  assert.equal(r.dataHora, '2026-12-08 19:00');
+
+  // Treino de antes não vira a aula: sem `comContrato`, viraria.
+  const passado = reserva('2026-12-04', '07:15', 'Natação Adulto', { isFinalized: true });
+  assert.equal(situacaoDaAula([passado], { conhecida, agora: sp('2026-12-06T10:00:00'), comContrato }).situacao, 'cancelada');
+  // Sem atividade conhecida não há o que comparar.
+  assert.equal(situacaoDaAula([treino], { conhecida, agora, comContrato: { atividade: null } }).situacao, 'cancelada');
+});
+
 // ── A pessoa veio à aula? ──
 
 test('presença em aula finalizada: veio, a qualquer hora', () => {

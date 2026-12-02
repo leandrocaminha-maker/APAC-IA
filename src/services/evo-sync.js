@@ -19,7 +19,7 @@ import { config } from '../config.js';
 import { evoClient, EvoApiError } from './evo-client.js';
 import {
   registrarEvento, mudarEtapa, leadPorProspect, leadPorMembro, leadsDaPessoa,
-  FILTRO_ETAPAS_FECHADAS,
+  definirTipoDeContato, FILTRO_ETAPAS_FECHADAS,
 } from './funil.js';
 import { planoDaVenda, telefonesDoMembro } from './vendas-regras.js';
 import { registrarVendaDoEvo, vincularVendaAoLead } from './vendas.js';
@@ -1061,6 +1061,23 @@ export async function procurarAulasVendidas({ limite = 10, agora = new Date() } 
   return resumo;
 }
 
+/**
+ * O cadastro de aluno tem contrato ATIVO?
+ *
+ * É a pergunta que separa aula experimental de treino. Quem tem contrato
+ * frequenta a academia toda semana, e a agenda dele no EVO é isso: as
+ * sessões do plano. A experimental de quem já é aluno (o da musculação que
+ * quer provar a natação) chega por outro caminho, com fato próprio — a
+ * venda do serviço de R$ 0 (`aoVerExperimentalNaVenda`) ou a tool da Leia —,
+ * e não precisa ser adivinhada pela agenda.
+ *
+ * Lança quando o EVO falha: quem chama trata como "não deu para saber".
+ */
+async function temContratoAtivo(idMember) {
+  const situacao = await evoClient.situacaoDoMembro(Number(idMember));
+  return situacao.ativo === true;
+}
+
 /** A aula `a` é melhor que `b`? Por vir ganha de passada; entre as por vir, a mais próxima; entre as passadas, a mais recente. */
 function aulaMelhor(a, b) {
   if (a.futura !== b.futura) return a.futura;
@@ -1085,23 +1102,45 @@ function aulaMelhor(a, b) {
  * @param {Date}    [opcoes.desde]          a partir de quando a aula conta
  * @param {boolean} [opcoes.somenteFutura]  ignora aula que já passou
  * @param {boolean} [opcoes.registrar]      `false` só olha (simulação)
+ * ## Quem tem contrato ativo não tem "aula achada"
+ *
+ * A agenda do cadastro de aluno com contrato ativo é o treino dele, e não
+ * entra aqui (`temContratoAtivo`). Até 02/12/2026 entrava: a Denise (lead
+ * 1452) comprou o AQUA ANUAL no balcão em 10/11, o atendimento dela ficou na
+ * venda, e em 19/11 a musculação do plano foi registrada como experimental
+ * — daí em diante cada treino era "remarcação", com lembrete e pós-aula. O
+ * atendimento é passado para o relacionamento (`definirTipoDeContato`), e a
+ * resposta é `{ aluno: true }`. A exceção é a aula vendida à espera de
+ * reserva (`metadata.aula_vendida`): ali houve venda de experimental.
+ *
  * @returns {Promise<
  *   { dataHora: string, futura: boolean, nova: boolean, lead: object } |
  *   { indefinido: true } |
+ *   { aluno: true, lead: object } |
  *   null
- * >} `null` quando não há aula; `indefinido` quando o EVO não respondeu.
+ * >} `null` quando não há aula; `indefinido` quando o EVO não respondeu;
+ *    `aluno` quando é aluno com contrato ativo e não há aula fora do treino.
  */
 export async function conferirAulaNoEvo(lead, {
   desde = new Date(), somenteFutura = false, registrar = true, actor = 'sistema', agora = new Date(),
 } = {}) {
   const pessoas = [];
   let falhou = false;
+  let alunoComContrato = false;
 
-  if (Number(lead.evo_id_member) > 0) pessoas.push({ idMember: Number(lead.evo_id_member) });
+  if (Number(lead.evo_id_member) > 0) {
+    try {
+      alunoComContrato = !lead.metadata?.aula_vendida && await temContratoAtivo(lead.evo_id_member);
+    } catch (err) {
+      logger.warn(`[evo-sync] Lead ${lead.id}: contrato não conferido (${err.message})`);
+      return { indefinido: true };
+    }
+    if (!alunoComContrato) pessoas.push({ idMember: Number(lead.evo_id_member) });
+  }
 
   if (Number(lead.evo_id_prospect) > 0) {
     pessoas.push({ idProspect: Number(lead.evo_id_prospect) });
-  } else if (lead.phone) {
+  } else if (lead.phone && !alunoComContrato) {
     try {
       const { cellphone } = evoClient.separarDdi(lead.phone);
       const doCelular = await evoClient.buscarProspects({ phone: cellphone, take: 50 });
@@ -1130,7 +1169,22 @@ export async function conferirAulaNoEvo(lead, {
     if (!melhor || aulaMelhor(escolhida, melhor)) melhor = { ...escolhida, pessoa };
   }
 
-  if (!melhor) return falhou ? { indefinido: true } : null;
+  if (!melhor && falhou) return { indefinido: true };
+
+  if (!melhor && alunoComContrato) {
+    if (!registrar) return { aluno: true, lead };
+    // Contrato ativo é o fato mais forte que há: o atendimento sai da venda.
+    // Com experimental registrada na linha ele fica onde está
+    // (`definirTipoDeContato`), e quem move é o consultor, pelo painel.
+    const r = await definirTipoDeContato(lead, 'aluno', { actor, motivo: 'contrato ativo no EVO' })
+      .catch(err => {
+        logger.warn(`[evo-sync] Lead ${lead.id}: não deu para classificar como aluno (${err.message})`);
+        return null;
+      });
+    return { aluno: true, lead: r?.lead || lead };
+  }
+
+  if (!melhor) return null;
 
   const conhecida = Date.parse(lead.experimental_at || '') === Date.parse(paraISO(melhor.dataHora));
   if (!registrar) {
@@ -1292,6 +1346,23 @@ export async function conferirAulaMarcada(leadOuId, { agora = new Date(), actor 
     falhou = falhou || celular.falhou || extra.falhou;
     sessoes = [...sessoes, ...extra.sessoes];
     r = situacaoDaAula(sessoes, { conhecida, agora });
+  }
+
+  // Aluno com contrato ativo: as outras sessões da agenda são o treino dele,
+  // e não a experimental que mudou de dia (`situacaoDaAula`, `comContrato`).
+  // Perguntado só aqui, quando a aula parece ter mudado — a conferência que
+  // acha a aula no lugar não custa esta consulta.
+  if (r.situacao !== 'mantida' && Number(lead.evo_id_member) > 0) {
+    let ativo;
+    try {
+      ativo = await temContratoAtivo(lead.evo_id_member);
+    } catch (err) {
+      logger.warn(`[evo-sync] Lead ${lead.id}: contrato não conferido (${err.message})`);
+      return { situacao: 'indefinido', lead };
+    }
+    if (ativo) {
+      r = situacaoDaAula(sessoes, { conhecida, agora, comContrato: { atividade: lead.experimental_activity } });
+    }
   }
 
   if (r.situacao === 'mantida') {

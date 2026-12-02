@@ -1007,6 +1007,8 @@ async function barradoNoEvo(lead, silencio, { simular, agora }) {
   });
 
   if (aula?.indefinido) return 'indefinido';
+  // O contrato saiu depois da checagem guardada (`evo_nao_membro_em`).
+  if (aula?.aluno) return 'aluno';
   if (aula && (aula.futura || aula.nova)) {
     logger.info(
       `[followup] Lead ${lead.id} fora da varredura: aula ${aula.futura ? 'marcada' : 'feita'} ` +
@@ -1505,7 +1507,7 @@ export async function vencidos(limite = 20) {
     .select(`
       id, tipo, scheduled_for, contexto, tentativas,
       lead:crm_leads (
-        id, full_name, phone, stage, trilha, contact_id, interest,
+        id, full_name, phone, stage, trilha, tipo_contato, contact_id, interest,
         evo_id_prospect, evo_id_member, experimental_at, experimental_activity, experimental_status, metadata
       )
     `)

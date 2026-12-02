@@ -191,10 +191,17 @@ export function temAulaPorVir(lead, agora = Date.now()) {
  * @param {object}   p
  * @param {string}   p.conhecida  'AAAA-MM-DD HH:mm' da aula do lead
  * @param {Date}     [p.agora]
+ * @param {{atividade: string|null}|null} [p.comContrato]  a pessoa tem
+ *   contrato ativo: a agenda dela é o treino de todo dia, e outra sessão não
+ *   é remarcação. Caso de partida: a Denise (lead 1452) comprou o plano em
+ *   10/11/2026, e de 19/11 a 02/12 cada treino dela virou "a experimental
+ *   remarcada", com lembrete na véspera e "como foi a aula?" depois. Com
+ *   contrato, a aula conhecida que continua na agenda é sempre mantida; e a
+ *   que saiu só é remarcada para uma sessão POR VIR da MESMA atividade.
  * @returns {{ situacao: 'mantida' } | { situacao: 'cancelada' } |
  *           { situacao: 'remarcada', sessao: object, dataHora: string, futura: boolean }}
  */
-export function situacaoDaAula(sessoes, { conhecida, agora = new Date() }) {
+export function situacaoDaAula(sessoes, { conhecida, agora = new Date(), comContrato = null }) {
   const t = agora.getTime();
   const diaMinimo = String(conhecida || '').slice(0, 10);
 
@@ -211,6 +218,13 @@ export function situacaoDaAula(sessoes, { conhecida, agora = new Date() }) {
   const futuras = outras.filter(x => x.em >= corte).sort((a, b) => a.em - b.em);
   const para = (x) => ({ situacao: 'remarcada', sessao: x.sessao, dataHora: x.dataHora, futura: x.em >= corte });
 
+  if (comContrato) {
+    if (marcada && !desfeita(marcada)) return { situacao: 'mantida', sessao: marcada.sessao };
+    const alvo = nomeDaAtividade(comContrato.atividade);
+    const mesma = alvo && futuras.find(x => nomeDaAtividade(atividadeDaSessao(x.sessao)) === alvo);
+    return mesma ? para(mesma) : { situacao: 'cancelada' };
+  }
+
   if (marcada && !desfeita(marcada)) {
     return marcada.em < corte && futuras.length ? para(futuras[0]) : { situacao: 'mantida', sessao: marcada.sessao };
   }
@@ -218,6 +232,16 @@ export function situacaoDaAula(sessoes, { conhecida, agora = new Date() }) {
 
   const passadas = outras.filter(x => x.em < corte).sort((a, b) => b.em - a.em);
   return passadas.length ? para(passadas[0]) : { situacao: 'cancelada' };
+}
+
+/** O nome da atividade de uma sessão do EVO (a API escreve `activitieName`). */
+export function atividadeDaSessao(sessao) {
+  return sessao?.activitieName || sessao?.activityName || null;
+}
+
+/** O nome da atividade sem acento, caixa nem espaço sobrando, para comparar. */
+function nomeDaAtividade(nome) {
+  return String(nome || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 // ──────────────────────────────────────────────

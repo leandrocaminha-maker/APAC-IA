@@ -392,6 +392,7 @@ async function enviarUm(item) {
       name: lead.full_name,
       phone: lead.phone,
       is_prospect: !lead.evo_id_member,
+      tipo_contato: lead.tipo_contato,
       tags: [],
     },
   });
@@ -618,6 +619,9 @@ async function temAulaDepois(lead, desde) {
       return { indefinido: true };
     });
   if (aula?.indefinido) return null;
+  // Aluno com contrato ativo não é venda perdida: a conferência já o passou
+  // para o relacionamento, e ele sai desta lista na próxima leitura.
+  if (aula?.aluno) return true;
   if (aula && (aula.futura || aula.nova)) {
     logger.info(`[followup] Lead ${lead.id} não encerrado: aula no EVO para ${aula.dataHora}`);
     return true;
