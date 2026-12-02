@@ -54,6 +54,7 @@ import { getOrCreateContact, getOrCreateConversation, saveMessage } from '../con
 import { inicioDoDiaSP } from '../limite-envio.js';
 import { buscarEquipe } from './prescrev.js';
 import { emHorario, prazoDaResposta, proximoInicio, quandoEnviar } from './horario.js';
+import { destinoDoPrazo } from './canal-regras.js';
 import {
   SEM_ENCAMINHAMENTO, acompanhamentoDaFicha, combinadoDaFicha, coordenadorDePlantao, destinoDoAluno, mesmoNumero, rotear,
   textoDaResposta, textoDoBriefing,
@@ -480,6 +481,32 @@ async function soltarFila(enc, ativos, horarios) {
 }
 
 /**
+ * O prazo venceu: a mensagem chegou? Retida ou recusada pela Meta ganha mais
+ * um prazo, uma vez; entregue depois, conta da entrega.
+ * @returns {Promise<'sem_resposta'|'nao_entregue'|null>} null = ainda não anda
+ */
+async function prazoVencido(enc, horarios) {
+  const { data: msg, error } = await supabase.from('wa_messages').select('evolution_msg_id, status, metadata')
+    .eq('metadata->>encaminhamento', enc.id).eq('sent_by', 'bot:briefing').eq('direction', 'outbound')
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new Error(`mensagem do encaminhamento não lida: ${error.message}`);
+  const horario = horarios.get(enc.destinatario_profile_id) ?? null;
+  const entregue = msg?.metadata?.entregue_em;
+  const prazoDaEntrega = entregue ? prazoDaResposta(horario, enc.urgencia, new Date(entregue)) : null;
+  const marca = `${enc.destinatario_nome ?? 'destinatário'} ainda não recebeu a mensagem`;
+  const jaSuspenso = (enc.historico ?? []).some(e => e.evento === 'prazo suspenso' && e.detalhe === marca);
+  const d = destinoDoPrazo({ msg, prazoDaEntrega, jaSuspenso, agora: agora() });
+  if (d.acao === 'andar') return d.porque;
+  const novo = d.acao === 'recontar' ? prazoDaEntrega : prazoDaResposta(horario, enc.urgencia, agora());
+  if (!novo) return d.acao === 'recontar' ? 'sem_resposta' : 'nao_entregue';
+  await atualizar(enc.id, {
+    prazo_resposta: novo.toISOString(),
+    historico: [...(enc.historico ?? []), d.acao === 'recontar' ? evento('prazo contado da entrega') : evento('prazo suspenso', marca)],
+  });
+  return null;
+}
+
+/**
  * A cada poucos minutos (worker): a fila que chegou ao turno sai, e o que
  * passou do prazo sem "1" anda — professor → coordenação; coordenação → tela.
  * @returns {Promise<number>} quantos foram tratados
@@ -508,11 +535,14 @@ export async function processarEncaminhamentos() {
   }
   for (const enc of vencidos.data) {
     try {
+      const porque = await prazoVencido(enc, horarios);
+      if (!porque) continue;
+      const naoFez = porque === 'nao_entregue' ? 'não recebeu a mensagem no prazo' : 'não respondeu no prazo';
       if (enc.nivel === 'professor') {
-        await repassar(enc, `${enc.destinatario_nome ?? 'o professor'} não respondeu no prazo`);
+        await repassar(enc, `${enc.destinatario_nome ?? 'o professor'} ${naoFez}`);
       } else {
         await atualizar(enc.id, {
-          status: 'sem_destino', historico: [...(enc.historico ?? []), evento('coordenação sem resposta no prazo')],
+          status: 'sem_destino', historico: [...(enc.historico ?? []), evento(porque === 'nao_entregue' ? 'coordenação não recebeu a mensagem no prazo' : 'coordenação sem resposta no prazo')],
         });
       }
     } catch (err) {

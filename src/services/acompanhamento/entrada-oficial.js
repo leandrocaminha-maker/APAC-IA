@@ -42,9 +42,9 @@ import { equipeAtivada } from './encaminhamentos.js';
 import { lerComandoEquipe, mesmoNumero } from './comandos.js';
 import { SENT_BY_LEIA, ehPedidoDePausa } from './conversa.js';
 import { SENT_BY_PONTE, textoDeEspera } from './ponte-regras.js';
-import { contatoDoNumero, descartarRetidos, responderNoOficial, soltarRetidos } from './canal.js';
+import { contatoDoNumero, descartarRetidos, recuperarRecusada, responderNoOficial, soltarRetidos } from './canal.js';
 import {
-  CANAL_OFICIAL, JANELA_DA_AVALIACAO_MS, avaliacaoVaiAConsultora, ehSaudacao, ehToqueDeLiberar, ehToqueQueSoConfirma, grafiasDoNumero,
+  CANAL_OFICIAL, JANELA_DA_AVALIACAO_MS, avaliacaoVaiAConsultora, ehSaudacao, ehToqueDeLiberar, ehToqueQueSoConfirma, grafiasDoNumero, janelaAberta,
 } from './canal-regras.js';
 import { funil } from '../funil.js';
 
@@ -224,7 +224,8 @@ export async function tratarMensagem(item) {
     let liberado = null;
     if (!daCasa && ehPedidoDePausa(texto)) {
       await descartarRetidos(phone);
-    } else {
+    } else if (tipo !== 'reaction' && janelaAberta(item.em ?? new Date())) {
+      // Toque que a Meta entregou com mais de 24 h não abre a janela: soltar seria perder.
       try {
         liberado = await soltarRetidos(phone);
       } catch (err) {
@@ -305,8 +306,22 @@ export async function tratarMensagem(item) {
 export async function tratarStatus(item) {
   if (item.status !== 'failed' || !item.id) return;
   try {
-    const { data: msg } = await supabase.from('wa_messages').select('id, metadata').eq('evolution_msg_id', item.id).limit(1).maybeSingle();
+    let msg = null;
+    // A falha pode chegar antes de quem enviou gravar a mensagem.
+    for (let i = 0; i < 4 && !msg; i++) {
+      if (i) await new Promise(r => setTimeout(r, 2000));
+      const { data } = await supabase.from('wa_messages').select('id, metadata, content, content_type, sent_by, evolution_msg_id')
+        .eq('evolution_msg_id', item.id).eq('direction', 'outbound').limit(1).maybeSingle();
+      msg = data;
+    }
     if (!msg) return;
+    if (Number(item.erro?.codigo) === 131047) {
+      try {
+        if (await recuperarRecusada(msg, item.para)) return;
+      } catch (err) {
+        logger.error(`[oficial] Recusada não recuperada (${item.para}): ${err.message}`);
+      }
+    }
     await supabase.from('wa_messages').update({
       status: 'failed', metadata: { ...(msg.metadata ?? {}), falha_meta: item.erro ?? null },
     }).eq('id', msg.id);

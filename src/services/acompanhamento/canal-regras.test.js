@@ -8,7 +8,7 @@ import { ehPedidoDePausa } from './conversa.js';
 import { textoDoAceite } from './comandos.js';
 import { pedidoDaSituacao } from './envio.js';
 import { pedidoDoConvite } from './encontros.js';
-import { assuntoDoAviso, avaliacaoVaiAConsultora, ehSaudacao, camposDaEquipe, MODELOS_DA_REGUA } from './canal-regras.js';
+import { assuntoDoAviso, avaliacaoVaiAConsultora, destinoDoPrazo, ehSaudacao, camposDaEquipe, horaDaUltimaEntrada, MODELOS_DA_REGUA } from './canal-regras.js';
 
 test('os modelos da régua em ensaio passam nas regras da Meta, sem repetir nome', () => {
   const nomes = new Set(Object.values(MODELOS).map(m => m.nome));
@@ -235,4 +235,27 @@ test("cartão do balcão: o Oi é cumprimento e não vai à consultora", () => {
   for (const t of ["Oi", "oi!", "Oii", "Olá", "Bom dia 😊", "Oi, boa tarde", "Oi tudo bem", "Boa noite!"]) assert.equal(ehSaudacao(t), true, t);
   for (const t of ["Oi ! Pode mandar", "Precisa responder hj ?", "Oi, que horas é a avaliação?", "Receber"]) assert.equal(ehSaudacao(t), false, t);
   assert.equal(avaliacaoVaiAConsultora({ texto: "Oi", avisoRecente: true }), false);
+});
+
+test('a janela conta da hora em que a pessoa escreveu, e reação não abre', () => {
+  // O caso de 01/12/2026: toque de 30/11 6h19 que chegou em 01/12 15h26.
+  const atrasado = { created_at: '2026-12-01T18:26:00Z', content_type: 'text', metadata: { enviada_em: '2026-11-30T09:19:00Z' } };
+  assert.equal(janelaAberta(horaDaUltimaEntrada([atrasado]), new Date('2026-12-02T09:01:00Z')), false);
+  const reacao = { created_at: '2026-12-02T08:00:00Z', content_type: 'reaction', metadata: {} };
+  assert.equal(horaDaUltimaEntrada([reacao]), null);
+  const nova = { created_at: '2026-12-02T08:00:00Z', content_type: 'text', metadata: {} };
+  assert.equal(janelaAberta(horaDaUltimaEntrada([atrasado, nova, reacao]), new Date('2026-12-02T09:01:00Z')), true);
+});
+
+test('prazo vencido: o que não chegou suspende uma vez, e depois anda dizendo a verdade', () => {
+  const agora = new Date('2026-12-02T12:06:00Z');
+  const p = (msg, extra = {}) => destinoDoPrazo({ msg, prazoDaEntrega: null, jaSuspenso: false, agora, ...extra });
+  const retida = { evolution_msg_id: 'retido:x', status: 'sent' };
+  assert.equal(p(retida).acao, 'suspender');
+  assert.equal(p({ evolution_msg_id: 'wamid.x', status: 'failed' }).acao, 'suspender');
+  assert.deepEqual(p(retida, { jaSuspenso: true }), { acao: 'andar', porque: 'nao_entregue' });
+  const entregue = { evolution_msg_id: 'wamid.x', status: 'sent' };
+  assert.equal(p(entregue, { prazoDaEntrega: new Date('2026-12-02T13:00:00Z') }).acao, 'recontar');
+  assert.deepEqual(p(entregue), { acao: 'andar', porque: 'sem_resposta' });
+  assert.deepEqual(p(null), { acao: 'andar', porque: 'sem_resposta' });
 });

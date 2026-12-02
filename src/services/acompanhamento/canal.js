@@ -53,7 +53,7 @@ import { papelDoNumero } from '../gerencia.js';
 import { baixarRelatorio } from './prescrev.js';
 import { primeiroNome } from './render.js';
 import {
-  CANAL_EVOLUTION, CANAL_OFICIAL, IDIOMA, MODELOS, camposDaEquipe, formaDoEnvio, grafiasDoNumero, janelaAberta, pedidoDaAtualizacao,
+  CANAL_EVOLUTION, CANAL_OFICIAL, IDIOMA, MODELOS, camposDaEquipe, formaDoEnvio, grafiasDoNumero, horaDaUltimaEntrada, janelaAberta, pedidoDaAtualizacao,
   retidoVale, textoDoModelo,
 } from './canal-regras.js';
 
@@ -112,13 +112,13 @@ export async function modelosAprovados({ forcar = false } = {}) {
 
 async function ultimaEntrada(contactId, { noOficial }) {
   if (!contactId) return null;
-  let q = supabase.from('wa_messages').select('created_at').eq('contact_id', contactId).eq('direction', 'inbound');
+  let q = supabase.from('wa_messages').select('created_at, content_type, metadata').eq('contact_id', contactId).eq('direction', 'inbound');
   q = noOficial
     ? q.eq('metadata->>canal', CANAL_OFICIAL)
     : q.or('metadata->>canal.is.null,metadata->>canal.neq.oficial');
-  const { data, error } = await q.order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await q.order('created_at', { ascending: false }).limit(30);
   if (error) { logger.warn('[oficial] Última entrada não lida:', error.message); return null; }
-  return data?.created_at ?? null;
+  return horaDaUltimaEntrada(data);
 }
 
 /** Quando a pessoa escreveu pela última vez AO NÚMERO OFICIAL. */
@@ -316,7 +316,10 @@ export async function soltarRetidos(phone) {
         });
       } else if (item.provisorio) {
         // Quem chamou já gravou, com o id provisório: agora ele vira o da Meta.
-        await supabase.from('wa_messages').update({ evolution_msg_id: r.id }).eq('evolution_msg_id', item.provisorio);
+        const { data: linha } = await supabase.from('wa_messages').update({ evolution_msg_id: r.id })
+          .eq('evolution_msg_id', item.provisorio).select('id, metadata').maybeSingle();
+        // O prazo do encaminhamento conta daqui.
+        if (linha) await supabase.from('wa_messages').update({ metadata: { ...(linha.metadata ?? {}), entregue_em: new Date().toISOString() } }).eq('id', linha.id);
       }
       entregues++;
     } catch (err) {
@@ -326,6 +329,31 @@ export async function soltarRetidos(phone) {
   }
   if (entregues) logger.info(`[oficial] ${entregues} retido(s) entregue(s) a ${phone}`);
   return { entregues, vencidos };
+}
+
+/** O texto gravado é o texto enviado, e o destinatário é da equipe: dá para reter e avisar. */
+const RECUPERAVEIS = ['bot:briefing', 'bot:agenda_testes', 'bot:agenda_encontros', 'bot:gerencia', 'bot:pa'];
+
+/**
+ * A Meta aceitou o texto livre e o recusou DEPOIS (131047, fora da janela):
+ * o texto à equipe passa a retido e o aviso sai. Devolve se recuperou.
+ */
+export async function recuperarRecusada(msg, phone) {
+  if (!RECUPERAVEIS.includes(msg.sent_by) || msg.content_type !== 'text' || !msg.content || msg.metadata?.modelo) return false;
+  if (!(await modelosAprovados()).has(MODELOS.agendaEquipe.nome)) return false;
+  const destino = await destinoOficial(phone);
+  if (destino?.tipo !== 'equipe') return false;
+  const provisorio = `retido:${randomUUID()}`;
+  // Só um aviso de falha leva: o id troca uma vez.
+  const { data: minha, error } = await supabase.from('wa_messages')
+    .update({ evolution_msg_id: provisorio, status: 'sent', metadata: { ...(msg.metadata ?? {}), recusada_em: new Date().toISOString() } })
+    .eq('id', msg.id).eq('evolution_msg_id', msg.evolution_msg_id).select('id').maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!minha) return true;
+  const avisar = await reter(phone, { chave: provisorio, tipo: 'texto', texto: msg.content, provisorio });
+  if (avisar) await whatsappOficial.enviarModelo(phone, MODELOS.agendaEquipe.nome, IDIOMA, camposDaEquipe({ nome: destino.nome, texto: msg.content }));
+  logger.info(`[oficial] Recusada pela janela, agora retida para ${phone}${avisar ? ', com aviso' : ''}`);
+  return true;
 }
 
 /** Joga fora o que esperava o toque (a pessoa pediu para sair ou pausar). */

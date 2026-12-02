@@ -451,6 +451,39 @@ export function janelaAberta(ultimaEntrada, agora = new Date()) {
 }
 
 /**
+ * O instante da última mensagem da pessoa, pela hora em que ela ESCREVEU. PURA.
+ * A Meta pode entregar o aviso com mais de 24 h de atraso (01/12/2026), e a
+ * janela dela conta da hora da mensagem, não da chegada. Reação não conta:
+ * na dúvida, sai o modelo.
+ */
+export function horaDaUltimaEntrada(linhas) {
+  let ultima = null;
+  for (const l of linhas ?? []) {
+    if (l.content_type === 'reaction') continue;
+    const em = Date.parse(l.metadata?.enviada_em ?? l.created_at);
+    if (Number.isFinite(em) && (ultima === null || em > ultima)) ultima = em;
+  }
+  return ultima === null ? null : new Date(ultima).toISOString();
+}
+
+/**
+ * O prazo de um encaminhamento venceu: anda, ou a pessoa ainda não recebeu? PURA.
+ *
+ *   andar      o prazo valeu ('sem_resposta'), ou a mensagem não chegou nem
+ *              depois da suspensão ('nao_entregue')
+ *   recontar   foi entregue depois do envio (retido): conta da entrega
+ *   suspender  não chegou: dá mais um prazo, uma vez só
+ *
+ * @param {{msg: object|null, prazoDaEntrega: Date|null, jaSuspenso: boolean, agora: Date}} p
+ */
+export function destinoDoPrazo({ msg, prazoDaEntrega, jaSuspenso, agora }) {
+  const naoChegou = !!msg && (msg.status === 'failed' || String(msg.evolution_msg_id ?? '').startsWith('retido:'));
+  if (naoChegou) return jaSuspenso ? { acao: 'andar', porque: 'nao_entregue' } : { acao: 'suspender' };
+  if (prazoDaEntrega && prazoDaEntrega > agora) return { acao: 'recontar' };
+  return { acao: 'andar', porque: 'sem_resposta' };
+}
+
+/**
  * Como este envio sai pelo número oficial. PURA.
  *
  *   livre    a janela está aberta: o texto vai como está
