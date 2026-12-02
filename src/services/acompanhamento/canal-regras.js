@@ -305,6 +305,8 @@ export const TIPO_DE_ACOMPANHAMENTO = {
   ciclo_em_risco: 'o seu ciclo de musculação',
   minimo_cumprido: 'o seu ciclo de musculação',
   nao_marca_app: 'o registro dos seus treinos no app',
+  treino_novo: 'o seu treino de musculação',
+  treino_vencendo: 'o seu treino de musculação',
   ponte: 'uma mensagem de quem acompanha você',
 };
 
@@ -345,6 +347,38 @@ export function estadoDoGatilho({ modelo, marca, aprovados }) {
   if (!modelo) return 'sem_gatilho';
   if (marca?.modelo === modelo && marca.em) return 'disparado';
   return aprovados?.has(modelo) ? 'dispara' : 'esperando';
+}
+
+Object.assign(MODELOS, {
+  // O treino de musculação (02/12/2026): os dois INFORMAM a data, e não
+  // convidam — o padrão que a Meta manteve como utilidade. São a mensagem
+  // inteira fora da janela; dentro dela vai o texto da trilha, do Prescrev.
+  treinoNovo: {
+    nome: 'acomp_treino_novo',
+    completo: true,
+    corpo: 'Oi, {{1}}! O seu treino novo de musculação já está no app e vale até {{2}}. ' +
+      'No próximo treino, é só abrir o app e começar por ele.',
+    campos: ['nome', 'validade_treino'],
+    exemplos: ['Fernanda', '15/12'],
+    botoes: [BOTAO.combinado],
+  },
+  treinoVencendo: {
+    nome: 'acomp_treino_vencendo',
+    completo: true,
+    corpo: 'Oi, {{1}}! O seu treino de musculação atual vale até {{2}}. ' +
+      'Depois dessa data, a equipe da AP Academia te apresenta o treino novo.',
+    campos: ['nome', 'validade_treino'],
+    exemplos: ['Fernanda', '15/12'],
+    botoes: [BOTAO.combinado],
+  },
+});
+
+/** O pedido das situações do treino: o modelo com a data. Sem nome ou sem a data, null. */
+export function pedidoDoTreino({ nome, situacao, valores }) {
+  const n = String(nome ?? '').trim();
+  const validade = String(valores?.validade_treino ?? '').trim();
+  const modelo = { treino_novo: MODELOS.treinoNovo, treino_vencendo: MODELOS.treinoVencendo }[situacao];
+  return modelo && n && validade ? { modelo, campos: [n, validade] } : null;
 }
 
 /** O pedido da abertura da régua: o relatório da agenda de atividades. Sem nome, não há aviso. */

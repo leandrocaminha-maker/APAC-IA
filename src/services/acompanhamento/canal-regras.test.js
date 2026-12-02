@@ -9,6 +9,48 @@ import { textoDoAceite } from './comandos.js';
 import { pedidoDaSituacao } from './envio.js';
 import { corpoDoModelo } from '../whatsapp-oficial-regras.js';
 import { estadoDoGatilho } from './canal-regras.js';
+import { treinoNovo, treinoVencendoDoAluno, PRIORIDADE } from './regua.js';
+
+test('o treino novo: do segundo treino do programa, até 3 dias depois de começar, uma vez', () => {
+  const hoje = '2026-12-10';
+  const ciclo = (inicio, numero = 2) => ({ treino: { id: 7, inicio, validade: '2027-01-20' }, numero });
+  const e = treinoNovo({ ciclo: ciclo('2026-12-09'), anteriores: [], hoje });
+  assert.equal(e.situacao, 'treino_novo');
+  assert.deepEqual(e.valores, { validade_treino: '20/01' });
+  assert.equal(treinoNovo({ ciclo: ciclo('2026-12-07'), anteriores: [], hoje }).situacao, 'treino_novo', 'no terceiro dia ainda');
+  assert.equal(treinoNovo({ ciclo: ciclo('2026-12-06'), anteriores: [], hoje }), null, 'passou de 3 dias');
+  assert.equal(treinoNovo({ ciclo: ciclo('2026-12-09', 1), anteriores: [], hoje }), null, 'o primeiro treino não se anuncia');
+  assert.equal(treinoNovo({ ciclo: ciclo('2026-12-09'), anteriores: [{ situacao: 'treino_novo', dia: '2026-12-09' }], hoje }), null, 'já anunciado');
+  // O anúncio do treino ANTERIOR não cala o deste.
+  assert.ok(treinoNovo({ ciclo: ciclo('2026-12-09'), anteriores: [{ situacao: 'treino_novo', dia: '2026-10-20' }], hoje }));
+  assert.equal(treinoNovo({ ciclo: { treino: { inicio: '2026-12-09', validade: null }, numero: 2 }, anteriores: [], hoje }), null, 'sem validade');
+});
+
+test('o treino perto de vencer: 3 dias antes, sem o seguinte no EVO, uma vez', () => {
+  const treino = { id: 7, inicio: '2026-11-01', validade: '2026-12-12' };
+  const ciclo = { treino, numero: 2 };
+  const e = treinoVencendoDoAluno({ ciclo, treinos: [treino], anteriores: [], hoje: '2026-12-10' });
+  assert.equal(e.situacao, 'treino_vencendo');
+  assert.deepEqual(e.valores, { validade_treino: '12/12' });
+  assert.ok(treinoVencendoDoAluno({ ciclo, treinos: [treino], anteriores: [], hoje: '2026-12-09' }), '3 dias antes');
+  assert.ok(treinoVencendoDoAluno({ ciclo, treinos: [treino], anteriores: [], hoje: '2026-12-12' }), 'no dia');
+  assert.equal(treinoVencendoDoAluno({ ciclo, treinos: [treino], anteriores: [], hoje: '2026-12-08' }), null, 'cedo demais');
+  assert.equal(treinoVencendoDoAluno({ ciclo, treinos: [treino], anteriores: [], hoje: '2026-12-13' }), null, 'já venceu: é com o professor');
+  const seguinte = { id: 8, inicio: '2026-12-13', validade: '2027-01-24' };
+  assert.equal(treinoVencendoDoAluno({ ciclo, treinos: [treino, seguinte], anteriores: [], hoje: '2026-12-10' }), null, 'o seguinte já está lançado');
+  assert.equal(treinoVencendoDoAluno({ ciclo, treinos: [treino], anteriores: [{ situacao: 'treino_vencendo', dia: '2026-12-09' }], hoje: '2026-12-10' }), null, 'já avisado');
+});
+
+test('o treino na régua: prioridade própria, e o modelo com a data', () => {
+  assert.ok(PRIORIDADE.treino_novo < PRIORIDADE.rotina && PRIORIDADE.treino_vencendo < PRIORIDADE.rotina);
+  assert.equal(new Set(Object.values(PRIORIDADE)).size, Object.keys(PRIORIDADE).length, 'sem prioridade repetida');
+  const ficha = { aluno: { primeiro_nome: 'Ana' } };
+  assert.deepEqual(pedidoDaSituacao('treino_novo', ficha, { validade_treino: '20/01' }), { modelo: MODELOS.treinoNovo, campos: ['Ana', '20/01'] });
+  assert.equal(textoDoModelo(MODELOS.treinoVencendo, pedidoDaSituacao('treino_vencendo', ficha, { validade_treino: '12/12' }).campos),
+    'Oi, Ana! O seu treino de musculação atual vale até 12/12. Depois dessa data, a equipe da AP Academia te apresenta o treino novo.');
+  // Sem a data nos valores do disparo, abre pela agenda, e o texto segue no toque.
+  assert.equal(pedidoDaSituacao('treino_novo', ficha, {}).modelo.nome, 'relat_agenda_atividades');
+});
 
 test('o gatilho: espera o modelo aprovado, dispara uma vez e não volta atrás', () => {
   const modelo = 'relat_agenda_atividades';

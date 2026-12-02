@@ -32,6 +32,32 @@ régua pendentes do dia.
 **Conferir depois:** `docker compose exec backend npm run oficial -- gatilho`,
 e no log a linha `🔔 GATILHO DISPARADO`.
 
+**O treino novo e o treino perto de vencer, ao aluno (02/12/2026, à tarde).**
+Pedido do responsável: até aqui o vencimento do treino só ia ao professor
+(`treino_vencendo` e `treino_vencido`, em `avisos_equipe`). Duas situações
+novas na régua do aluno, lidas dos treinos do EVO (carga diária, e por isso
+fora da espera da rodada semanal das sessões):
+
+| Situação | Quando | Uma vez por |
+|---|---|---|
+| `treino_novo` (`treinoNovo`) | treino de musculação começado há até 3 dias (`TREINO_NOVO_DIAS`), do SEGUNDO do programa em diante, ainda válido | treino |
+| `treino_vencendo` (`treinoVencendoDoAluno`) | até 3 dias antes da validade (`TREINO_VENCE_ALUNO_DIAS`), sem treino seguinte no EVO | treino |
+
+O marcador é `{validade_treino}` (dd/mm), nos `valores` do disparo. Os textos
+moram no Prescrev (por trilha no treino novo; um só no vencimento). Fora da
+janela de 24 h saem os modelos completos `acomp_treino_novo` e
+`acomp_treino_vencendo` (`pedidoDoTreino`), submetidos à Meta em 02/12; sem
+eles aprovados, o envio cai na abertura da agenda e o texto segue no toque.
+Prioridade: o treino novo logo depois da reavaliação; o vencimento, depois do
+lembrete de agendamento. Em 02/12, dos 29 alunos ativos, 25 tinham treino no
+EVO: 4 começados há até 3 dias, nenhum a 3 dias de vencer, 4 já vencidos (são
+do aviso ao professor). O `treino_vencendo` do ALUNO e o do PROFESSOR têm o
+mesmo nome e vivem em lugares diferentes (situação da régua × código do aviso
+à equipe).
+
+`npm run oficial -- submeter` sem nomes manda só o catálogo em uso; os
+modelos do ensaio da régua (`MODELOS_DA_REGUA`) só vão com o nome escrito.
+
 
 **Decisões do responsável em 02/12.** Ele criou no painel da Meta o modelo
 `relat_agenda_atividades` ("Olá, {{nome}} — Há novas informações no seu

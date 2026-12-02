@@ -136,8 +136,14 @@ export { diaPorExtenso };
 
 export const PRIORIDADE = {
   boas_vindas: 0, ausencia: 1, retorno: 2, porta_aberta: 3, ciclo_em_risco: 4, resultado_reavaliacao: 5, reavaliacao: 6,
-  minimo_cumprido: 7, primeira_ida: 8, lembrete_agendamento: 9, sem_agendamento: 10, nao_marca_app: 11, rotina: 12,
+  treino_novo: 7, minimo_cumprido: 8, primeira_ida: 9, lembrete_agendamento: 10, treino_vencendo: 11, sem_agendamento: 12,
+  nao_marca_app: 13, rotina: 14,
 };
+
+/** O treino de musculação é "novo" para o aluno por este tanto de dias depois de começar (02/12/2026). */
+export const TREINO_NOVO_DIAS = 3;
+/** O aluno é avisado de que o treino vale até a data este tanto de dias antes dela. O professor, 7 antes. */
+export const TREINO_VENCE_ALUNO_DIAS = 3;
 
 /** Quantos dias antes da próxima avaliação sai o aviso. Convenção desta casa (§5.2). */
 export const REAVALIACAO_ANTES_DIAS = 7;
@@ -723,6 +729,44 @@ function minimoCumprido({ ciclo, anteriores }) {
   };
 }
 
+/**
+ * O treino novo (02/12/2026, pedido do responsável): o EVO mostra um treino
+ * de musculação começado há até `TREINO_NOVO_DIAS`. Uma vez por treino, e do
+ * SEGUNDO treino do programa em diante — o primeiro coincide com as
+ * boas-vindas e a primeira ida. Diz até quando ele vale. PURA.
+ */
+export function treinoNovo({ ciclo, anteriores, hoje }) {
+  const { treino, numero } = ciclo;
+  if (numero < 2 || !treino.validade || treino.validade < hoje) return null;
+  if (diasEntre(treino.inicio, hoje) > TREINO_NOVO_DIAS) return null;
+  if (anteriores.some(h => h.situacao === 'treino_novo' && h.dia >= treino.inicio)) return null;
+  return {
+    situacao: 'treino_novo',
+    valores: { validade_treino: ddmm(treino.validade) },
+    motivo: `Treino de musculação novo no EVO desde ${ddmm(treino.inicio)} (o ${numero}º do programa), válido até ${ddmm(treino.validade)}.`,
+  };
+}
+
+/**
+ * O treino perto de vencer, ao ALUNO: `TREINO_VENCE_ALUNO_DIAS` antes da
+ * validade, se o treino seguinte ainda não está no EVO. Uma vez por treino.
+ * A mensagem diz que o treino novo vem depois da data — o professor já foi
+ * avisado antes (`TREINO_VENCENDO_DIAS`). PURA.
+ */
+export function treinoVencendoDoAluno({ ciclo, treinos, anteriores, hoje }) {
+  const { treino } = ciclo;
+  if (!treino.validade || treino.validade < hoje) return null;
+  if (diasEntre(hoje, treino.validade) > TREINO_VENCE_ALUNO_DIAS) return null;
+  // O seguinte já está lançado (começa depois de hoje): não há o que avisar.
+  if ((treinos ?? []).some(x => x.inicio > hoje)) return null;
+  if (anteriores.some(h => h.situacao === 'treino_vencendo' && h.dia >= treino.inicio)) return null;
+  return {
+    situacao: 'treino_vencendo',
+    valores: { validade_treino: ddmm(treino.validade) },
+    motivo: `O treino de musculação vale até ${ddmm(treino.validade)} e o seguinte ainda não está no EVO.`,
+  };
+}
+
 function naoMarcaApp({ ficha, treinos, anteriores, agenda, hoje }) {
   const ids = idsDaMusculacao(ficha);
   const vig = treinoVigente(treinos, hoje);
@@ -890,9 +934,13 @@ export function situacaoDoDia({
     atividade && ciclo?.treino && cicloEmRisco({ ciclo, anteriores, hoje }),
     resultadoReavaliacao({ ficha, anteriores, hoje }),
     reavaliacao({ ficha, anteriores, hoje }),
+    // O treino novo e o treino perto de vencer leem só os treinos do EVO, que
+    // chegam todo dia: não esperam a rodada semanal das sessões.
+    ciclo?.treino && treinoNovo({ ciclo, anteriores, hoje }),
     atividade && ciclo?.treino && minimoCumprido({ ciclo, anteriores }),
     primeiraIda({ ficha, fases, anteriores, hoje }),
     lembreteAgendamento({ ficha, fases, anteriores, hoje }),
+    ciclo?.treino && treinoVencendoDoAluno({ ciclo, treinos, anteriores, hoje }),
     atividade && agenda && semAgendamento({ ficha, anteriores, agenda, hoje }),
     atividade && agenda && naoMarcaApp({ ficha, treinos, anteriores, agenda, hoje }),
   ].filter(Boolean);

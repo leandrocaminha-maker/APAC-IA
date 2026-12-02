@@ -34,7 +34,7 @@ import { estaSuprimido, hojeSP } from '../campanhas.js';
 import { limiteEnvio } from '../limite-envio.js';
 import { SENT_BY_REGUA } from './conversa.js';
 import { enviarAoAluno, envioAosAlunosPausado, peloOficial } from './canal.js';
-import { MODELOS, pedidoDaAgenda, pedidoDoInicio } from './canal-regras.js';
+import { MODELOS, pedidoDaAgenda, pedidoDoInicio, pedidoDoTreino } from './canal-regras.js';
 import { esperaOInformativo } from './informativo-alunos.js';
 import { primeiroNome } from './render.js';
 
@@ -48,13 +48,16 @@ const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
  * conversa quando a pessoa toca em "Ver". Sem ele aprovado, o envio cai no
  * aviso geral (`acomp_atualizacao_do_programa`, em `formaDoEnvio`).
  */
-export function pedidoDaSituacao(situacao, ficha) {
+export function pedidoDaSituacao(situacao, ficha, valores = null) {
   const nome = ficha?.aluno?.primeiro_nome ?? null;
   if (!nome) return null;
   if (situacao === 'reavaliacao' && ficha.proxima_avaliacao) {
     return { modelo: MODELOS.reavaliacao, campos: [nome, ddmm(ficha.proxima_avaliacao)] };
   }
   if (situacao === 'resultado_reavaliacao') return { modelo: MODELOS.resultado, campos: [nome] };
+  // O treino novo e o treino perto de vencer: o modelo leva a data (os valores do disparo).
+  const treino = pedidoDoTreino({ nome, situacao, valores });
+  if (treino) return treino;
   const professor = primeiroNome(ficha.marcadores?.professor ?? ficha.professor?.nome ?? '');
   // O início tem modelos próprios (30/11/2026). Sem aprovação na Meta, o
   // envio cai no aviso geral, como antes (`formaDoEnvio`).
@@ -168,7 +171,7 @@ export async function enviarDisparos({ agora = new Date() } = {}) {
       const { inscricao, ficha } = mundo;
       const r = await enviarAoAluno({
         phone: inscricao.phone, texto: disparo.texto, sentBy: SENT_BY_REGUA, abertura: true,
-        nome: ficha?.aluno?.primeiro_nome ?? null, pedido: pedidoDaSituacao(disparo.situacao, ficha),
+        nome: ficha?.aluno?.primeiro_nome ?? null, pedido: pedidoDaSituacao(disparo.situacao, ficha, disparo.valores),
         metadata: { acompanhamento: 'regua', disparo: disparo.id, situacao: disparo.situacao, modelo: disparo.modelo_id },
       });
       await marcar(disparo, 'enviado');

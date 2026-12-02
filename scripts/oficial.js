@@ -39,9 +39,9 @@
  *       Os modelos do acompanhamento (`acompanhamento/canal-regras.js`): o
  *       texto com os exemplos, o que a Meta recusaria e o estado na conta.
  *
- *   npm run oficial -- submeter
+ *   npm run oficial -- submeter [nome1 nome2 …]
  *       Manda à aprovação da Meta os modelos do catálogo que ainda não estão
- *       na conta, como UTILITY. A categoria final quem dá é ela: confira
+ *       na conta, como UTILITY. Com nomes, só esses. A categoria final quem dá é ela: confira
  *       depois com `modelos`.
  *
  * Com o número de teste da Meta, o telefone tem de estar na lista de
@@ -141,7 +141,10 @@ async function gatilho() {
 
 async function submeter() {
   const conta = await naConta();
-  for (const m of TODOS()) {
+  // Com nomes, só eles (inclusive os do ensaio); sem nomes, o catálogo em
+  // uso — os modelos do ensaio da régua não voltam à Meta por engano.
+  const alvo = args.length ? TODOS().filter(m => args.includes(m.nome)) : Object.values(MODELOS);
+  for (const m of alvo) {
     if (m.aposentado) continue;
     if (conta.has(m.nome)) { console.log(`já na conta   ${m.nome} (${conta.get(m.nome).status})`); continue; }
     const problemas = problemasDoModelo(m);
