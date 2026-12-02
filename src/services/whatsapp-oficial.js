@@ -59,8 +59,8 @@ async function enviar(corpo, descricao) {
 }
 
 /** Abre conversa com um modelo aprovado. */
-export function enviarModelo(telefone, nome, idioma, campos = []) {
-  return enviar(corpoDoModelo(telefone, nome, idioma, campos), `modelo "${nome}" (${idioma})`);
+export function enviarModelo(telefone, nome, idioma, campos = [], nomes = null) {
+  return enviar(corpoDoModelo(telefone, nome, idioma, campos, nomes), `modelo "${nome}" (${idioma})`);
 }
 
 /** Texto livre: a Meta só aceita se a pessoa escreveu nas últimas 24 h. */

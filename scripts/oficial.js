@@ -119,6 +119,26 @@ async function catalogo() {
   }
 }
 
+async function gatilho() {
+  const { config } = await import('../src/config.js');
+  const { controle } = await import('../src/services/controle.js');
+  const { MARCA_GATILHO } = await import('../src/services/acompanhamento/canal.js');
+  const { estadoDoGatilho } = await import('../src/services/acompanhamento/canal-regras.js');
+  const modelo = config.acompanhamento.gatilhoModelo;
+  console.log(`Chaves:  canal do aluno = ${config.acompanhamento.canal} · envio aos alunos = ${config.acompanhamento.envioAlunos ? 'ligado' : 'PAUSADO'}`);
+  if (!modelo) return console.log('Gatilho: nenhum (ACOMPANHAMENTO_GATILHO_MODELO vazio): valem as chaves.');
+  const marca = (await controle.lerMarcador(MARCA_GATILHO))?.valor ?? null;
+  const naMeta = (await naConta()).get(modelo);
+  const aprovados = new Set(naMeta?.status === 'APPROVED' ? [modelo] : []);
+  const estado = estadoDoGatilho({ modelo, marca, aprovados });
+  console.log(`Modelo:  ${modelo} — na Meta: ${naMeta ? `${naMeta.status} · ${naMeta.category}` : 'não existe'}`);
+  console.log({
+    disparado: `Gatilho: DISPARADO em ${marca?.em}. O aluno está no número oficial.`,
+    dispara: 'Gatilho: o modelo está aprovado — dispara no próximo ciclo do backend (até 5 min).',
+    esperando: 'Gatilho: ESPERANDO a aprovação. O aluno segue no número principal, com o envio pausado.',
+  }[estado]);
+}
+
 async function submeter() {
   const conta = await naConta();
   for (const m of TODOS()) {
@@ -147,7 +167,7 @@ async function assinar() {
   console.log('Avisos da conta ligados ao app: o webhook passa a receber deste número.');
 }
 
-const comandos = { status, modelo, texto, modelos, registrar, assinar, biblioteca, catalogo, submeter };
+const comandos = { status, modelo, texto, modelos, registrar, assinar, biblioteca, catalogo, gatilho, submeter };
 
 if (!comandos[comando]) {
   console.error(`Comando desconhecido: "${comando}". Use status, modelo, texto, modelos, biblioteca, catalogo, submeter, registrar ou assinar.`);

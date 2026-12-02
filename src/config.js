@@ -431,6 +431,15 @@ export const config = {
     // de contato. Nasce DESLIGADO, e só roda com o canal do aluno no oficial.
     informativoAlunos: env('ACOMPANHAMENTO_INFORMATIVO_ALUNOS', 'false') === 'true',
 
+    // O GATILHO (02/12/2026): o nome de um modelo da Meta. Enquanto ele não
+    // estiver APROVADO, o aluno segue como estava — pelo número principal e
+    // com o envio pausado —, mesmo com ACOMPANHAMENTO_CANAL=oficial e
+    // ACOMPANHAMENTO_ENVIO_ALUNOS=true. Na primeira vez em que a Meta o
+    // mostra aprovado, o gatilho dispara e fica disparado (`crm_controle`,
+    // `oficial:gatilho_alunos`): daí em diante valem as duas chaves. Vazio =
+    // sem gatilho, valem as chaves (`acompanhamento/canal.js`).
+    gatilhoModelo: env('ACOMPANHAMENTO_GATILHO_MODELO', '').trim(),
+
     // PAUSA do que a máquina manda ao aluno por iniciativa própria: régua,
     // relatório, convite e lembrete de encontro, lembrete dos testes. Com
     // false nada disso sai, por nenhum dos dois números. Responder a quem

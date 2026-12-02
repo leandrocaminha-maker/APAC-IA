@@ -34,17 +34,18 @@ import { estaSuprimido, hojeSP } from '../campanhas.js';
 import { limiteEnvio } from '../limite-envio.js';
 import { SENT_BY_REGUA } from './conversa.js';
 import { enviarAoAluno, envioAosAlunosPausado, peloOficial } from './canal.js';
-import { MODELOS, pedidoDaAtualizacao, pedidoDoInicio } from './canal-regras.js';
+import { MODELOS, pedidoDaAgenda, pedidoDoInicio } from './canal-regras.js';
 import { primeiroNome } from './render.js';
 
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /**
  * O modelo da Meta que serve a esta situação fora da janela de 24 h, quando
- * há um que É a mensagem (PURO). As demais — rotina, incentivo, ausência —
- * saem pelo aviso com botão (`acomp_atualizacao_do_programa`: com quem é o
- * programa e sobre o quê é a atualização), e o texto da régua segue quando a
- * pessoa toca.
+ * há um que É a mensagem (PURO). As demais — rotina, lembrete, ausência,
+ * retorno, o ciclo — saem pela abertura do relatório da agenda de atividades
+ * (`relat_agenda_atividades`, 02/12/2026), e o texto da régua segue como
+ * conversa quando a pessoa toca em "Ver". Sem ele aprovado, o envio cai no
+ * aviso geral (`acomp_atualizacao_do_programa`, em `formaDoEnvio`).
  */
 export function pedidoDaSituacao(situacao, ficha) {
   const nome = ficha?.aluno?.primeiro_nome ?? null;
@@ -58,7 +59,7 @@ export function pedidoDaSituacao(situacao, ficha) {
   // envio cai no aviso geral, como antes (`formaDoEnvio`).
   const inicio = pedidoDoInicio({ nome, professor, situacao, primeirasSemanas: Boolean(ficha.fase?.lembrete_agendamento) });
   if (inicio) return inicio;
-  return pedidoDaAtualizacao({ nome, situacao, professor });
+  return pedidoDaAgenda({ nome });
 }
 
 const DIA_MS = 86_400_000;

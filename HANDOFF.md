@@ -1,5 +1,6 @@
 # Estado do projeto — handoff
 
+> **02/12/2026: o ACOMPANHAMENTO DO ALUNO está ENGATILHADO para o número oficial — passa sozinho, e sai da pausa, quando a Meta aprovar o modelo `relat_agenda_atividades` (em análise depois de uma correção). A régua abre por esse modelo e segue como conversa na janela de 24 h. O informativo da mudança aos alunos continua desligado (primeira seção).**
 > **02/12/2026, 10h45: treino de aluno com contrato ativo não vira mais aula experimental (deploy de `395f415`).** A Denise (lead 1452) comprou o AQUA ANUAL no balcão em 10/11, a Leia a rebaixou de aluna para lead em 11/11 (resposta automática do consultório dela, "na dúvida, é lead"), e de 19/11 a 02/12 cada treino do plano foi lido como experimental remarcada: um lembrete e três "como foi a aula?". No código: `conferirAulaNoEvo` não lê a agenda do cadastro de aluno com contrato ativo e passa o atendimento para o relacionamento (`{ aluno: true }`; a exceção é `metadata.aula_vendida`); `situacaoDaAula` com `comContrato` mantém a aula conhecida e só remarca para sessão por vir da MESMA atividade; `definir_tipo_atendimento` consulta o EVO antes de a Leia marcar como lead quem tem cadastro de aluno; `tipo_contato='aluno'` chega à Leia como aluno matriculado. No banco, à mão: os leads 1452, 279, 1240, 1354, 1468, 1710 e 1747 (os 7 alunos ativos entre 174 abertos na venda) foram para o relacionamento. Não medido: atendimentos já encerrados que passaram pelo mesmo defeito. Não coberto: aluno ativo sem `evo_id_member` no lead só é reconhecido pela varredura do silêncio.
 > **02/12/2026: a janela de 24 h passou a contar da hora em que a pessoa ESCREVEU (`metadata.enviada_em`), e não da chegada.** A Meta entregou toques com mais de 24 h de atraso e 3 textos à equipe foram recusados depois de aceitos (131047), um deles um encaminhamento urgente. Agora: reação não abre janela; toque atrasado não solta retido; recusa tardia de texto da equipe vira retido com aviso (`recuperarRecusada`; mídia e ponte não); prazo de encaminhamento não entregue ganha mais um prazo UMA vez e depois anda como "não recebeu"; retido entregue conta o prazo da entrega. Não cobre a recusa tardia do que vai ao aluno.
 > **01/12/2026, 10h46: a EQUIPE está no número oficial (`EQUIPE_CANAL=oficial` no `.env` da VPS, cópia em `.env.bak-equipe-oficial-2026-12-01`; código `d9464b4`).** Agenda dos testes, briefing, gerência, PA e retorno da aula saem pelo 11 98222-6548 com o modelo `equipe_agenda_e_solicitacoes` (utility). Ensaio às 10h42 com o número do responsável: aviso entregue, toque em "Ver agenda" liberou o retido. `EQUIPE_CANAL_SO_PARA` (telefones, vírgula) restringe o desvio a alguns números — serve para devolver alguém ao principal. O ACOMPANHAMENTO continua PAUSADO e com o canal no principal (`ACOMPANHAMENTO_CANAL` vazia): **trocar o canal antes de tirar a pausa**, senão a régua volta ao principal. Avisos da avaliação no oficial desde 30/11 (`AVALIACAO_CANAL=oficial`). Medida no principal (conversas frias por dia útil): ~30 entre 23 e 27/11, 19 em 30/11 (um dia só, acompanhamento pausado e número na rampa: não mede a transferência). Parte vem de pessoas, sem teto; 6 das 19 de 30/11 não têm registro no banco e a origem não está provada.
@@ -15,6 +16,62 @@
 > Para o plano original, ver [implementation_plan.md](implementation_plan.md).
 > Para os achados de prompt e base — aplicados e pendentes — ver
 > [REVISAO-PROMPT.md](REVISAO-PROMPT.md).
+
+## O gatilho do aluno e a régua como conversa (02/12/2026)
+
+**Decisões do responsável em 02/12.** Ele criou no painel da Meta o modelo
+`relat_agenda_atividades` ("Olá, {{nome}} — Há novas informações no seu
+relatório da agenda de atividades na AP Academia", botão *Ver*, campo
+NOMEADO), aprovado como utilidade; corrigiu um erro de digitação nele e a
+correção voltou à análise. O que a régua diz sobre presença, treinos, meta e
+ausência chega em resposta a essa abertura, como conversa livre na janela de
+24 h. E pediu: "deixe engatilhado para entrar em atividade após o modelo
+ficar ativo novamente".
+
+**O gatilho** (`ACOMPANHAMENTO_GATILHO_MODELO`, `canal.js`: `conferirGatilho`,
+`estadoDoGatilho` em `canal-regras.js`). Com o nome de um modelo na chave, o
+ALUNO segue como estava — número principal e envio pausado — até a Meta
+mostrar o modelo APROVADO, mesmo com `ACOMPANHAMENTO_CANAL=oficial` e
+`ACOMPANHAMENTO_ENVIO_ALUNOS=true`. O worker confere na subida e a cada ciclo
+dos encaminhamentos (5 min). Na primeira vez em que vê aprovado, grava a marca
+(`crm_controle`, `oficial:gatilho_alunos`) e avisa no log (`🔔 GATILHO
+DISPARADO`). Disparado, não volta: se a Meta pausar o modelo depois, o canal e
+o número do QR não ficam indo e voltando. Falha fechada: sem ler a marca ou a
+Meta, segue esperando. `npm run oficial -- gatilho` mostra o estado.
+
+**O que passa a valer quando ele dispara** (tudo de uma vez):
+
+- régua, relatório em PDF, convite e lembrete de encontro, lembrete dos
+  testes e a confirmação de ativação saem pelo 11 98222-6548;
+- o QR code do Relatório 1 passa a apontar para esse número
+  (`/acompanhamento/numero`);
+- a mensagem do professor ao aluno pela ponte também vai por lá;
+- os avisos da avaliação seguem o canal do aluno, se `AVALIACAO_CANAL`
+  estiver vazia.
+
+No dia do disparo saem os disparos da régua que já estavam pendentes e na
+hora (até o sub-teto de 8 por dia) e os relatórios publicados durante a pausa.
+
+**O informativo da mudança a quem já ativou continua DESLIGADO**
+(`ACOMPANHAMENTO_INFORMATIVO_ALUNOS`): não foi pedido junto. Sem ele, a
+primeira mensagem do número novo é a abertura da agenda.
+
+**A abertura da régua** (`pedidoDaSituacao`, `envio.js`): depois do início
+(que tem os modelos `acomp_programa_pronto` e `acomp_orientacoes_inicio`),
+toda situação abre por `relat_agenda_atividades` (`pedidoDaAgenda`); sem ele
+aprovado, cai no aviso geral `acomp_atualizacao_do_programa`. O envio de
+modelo aceita campo nomeado (`corpoDoModelo`, `parameter_name`). O toque em
+*Ver* só libera o retido.
+
+**Os textos** foram reescritos no Prescrev (`modelos.ts` e a rotina sem
+degrau: 112 de 139) para a conversa na janela — sem cumprimentar de novo,
+"vi na sua agenda", verbo em toda frase, português daqui sem tradução direta
+— e valem depois do deploy de lá. O prompt da Leia do acompanhamento ganhou
+as duas regras, fora do trecho copiado de `vendas.md`.
+
+**Para desarmar antes de disparar:** apagar `ACOMPANHAMENTO_GATILHO_MODELO`
+E voltar `ACOMPANHAMENTO_ENVIO_ALUNOS=false` e `ACOMPANHAMENTO_CANAL=evolution`
+(sem o gatilho, valem as chaves), e recriar o backend.
 
 ## Aluno, equipe e avisos da avaliação no número oficial (28/11/2026) — no ar, DESLIGADO, com o envio ao aluno PAUSADO (`539f7b8`)
 

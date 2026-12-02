@@ -35,6 +35,7 @@ import { fecharCiclosNoPrescrev } from '../services/acompanhamento/prescrev.js';
 import { avisarAgendaDeTestes, avisarDaAvaliacao, lembrarVesperaDosTestes } from '../services/acompanhamento/agenda-testes.js';
 import { lembrarAfericoesDePa } from '../services/acompanhamento/pa.js';
 import { enviarInformativoDaEquipe } from '../services/informativo-equipe.js';
+import { conferirGatilho } from '../services/acompanhamento/canal.js';
 import { enviarInformativoDosAlunos } from '../services/acompanhamento/informativo-alunos.js';
 import { avisarAgendaDeEncontros, convidarParaEncontros, lembrarVesperaDosEncontros } from '../services/acompanhamento/encontros.js';
 
@@ -87,6 +88,8 @@ async function cicloDosEncaminhamentos() {
   if (encaminhando) return;
   encaminhando = true;
   try {
+    // O gatilho do aluno no número oficial: dispara quando a Meta aprova o modelo.
+    await conferirGatilho();
     await enviarDisparos().catch(err => logger.warn('[acompanhamento] Envio:', err.message));
     // O relatório em PDF (Prescrev 054): o completo gerado, a versão corrigida,
     // a inscrição que a equipe confirmou — só na janela de contato.
@@ -128,6 +131,8 @@ async function cicloDosEncaminhamentos() {
 /** Inicia o worker. Silencioso e inofensivo quando desligado. */
 export async function startAcompanhamentoWorker() {
   const c = config.acompanhamento;
+  // Na subida: o gatilho já disparado volta a valer antes do primeiro ciclo.
+  await conferirGatilho();
 
   if (!c.habilitado || c.minutos <= 0) {
     logger.info('[acompanhamento] Worker desligado (ACOMPANHAMENTO_HABILITADO=false ou ACOMPANHAMENTO_MINUTOS=0)');

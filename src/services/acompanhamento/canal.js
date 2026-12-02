@@ -53,7 +53,7 @@ import { papelDoNumero } from '../gerencia.js';
 import { baixarRelatorio } from './prescrev.js';
 import { primeiroNome } from './render.js';
 import {
-  CANAL_EVOLUTION, CANAL_OFICIAL, IDIOMA, MODELOS, camposDaEquipe, formaDoEnvio, grafiasDoNumero, horaDaUltimaEntrada, janelaAberta, pedidoDaAtualizacao,
+  CANAL_EVOLUTION, CANAL_OFICIAL, estadoDoGatilho, IDIOMA, MODELOS, camposDaEquipe, formaDoEnvio, grafiasDoNumero, horaDaUltimaEntrada, janelaAberta, pedidoDaAtualizacao,
   retidoVale, textoDoModelo,
 } from './canal-regras.js';
 
@@ -65,18 +65,27 @@ const DIA_MS = 86_400_000;
 
 const oficialLigado = (canal) => canal === CANAL_OFICIAL && whatsappOficial.configurado();
 
+// O GATILHO (`ACOMPANHAMENTO_GATILHO_MODELO`): enquanto o modelo não estiver
+// aprovado na Meta, o aluno segue como estava — número principal e envio
+// pausado. `conferirGatilho` roda na subida e a cada ciclo do worker; as
+// funções abaixo só leem o que ele deixou em memória. Sem gatilho no `.env`,
+// vale como disparado.
+export const MARCA_GATILHO = 'oficial:gatilho_alunos';
+let gatilho = { disparado: !config.acompanhamento.gatilhoModelo, em: null };
+export const gatilhoDisparado = () => gatilho.disparado;
+
 /** Por qual número o acompanhamento fala com o aluno agora. */
 export function canalDoAluno() {
-  return oficialLigado(config.acompanhamento.canal) ? CANAL_OFICIAL : CANAL_EVOLUTION;
+  return gatilho.disparado && oficialLigado(config.acompanhamento.canal) ? CANAL_OFICIAL : CANAL_EVOLUTION;
 }
 export const peloOficial = () => canalDoAluno() === CANAL_OFICIAL;
-/** Os avisos da avaliação saem pelo oficial? `AVALIACAO_CANAL`, ou o canal do aluno quando vazia. */
-export const avaliacaoPeloOficial = () => oficialLigado(config.avaliacao.canal || config.acompanhamento.canal);
+/** Os avisos da avaliação saem pelo oficial? `AVALIACAO_CANAL`, ou o canal do aluno (com o gatilho dele) quando vazia. */
+export const avaliacaoPeloOficial = () => (config.avaliacao.canal ? oficialLigado(config.avaliacao.canal) : peloOficial());
 /** O que vai à equipe sai pelo oficial? */
 export const equipePeloOficial = () => oficialLigado(config.acompanhamento.canalEquipe);
 
 /** A pausa do que a máquina manda ao aluno por iniciativa própria (ACOMPANHAMENTO_ENVIO_ALUNOS=false). */
-export const envioAosAlunosPausado = () => !config.acompanhamento.envioAlunos;
+export const envioAosAlunosPausado = () => !config.acompanhamento.envioAlunos || !gatilho.disparado;
 
 /**
  * O contato deste número. O WhatsApp conhece o celular do Brasil com ou sem
@@ -106,6 +115,36 @@ export async function modelosAprovados({ forcar = false } = {}) {
     logger.warn('[oficial] Modelos da conta não lidos:', err.message);
   }
   return aprovados.nomes;
+}
+
+/**
+ * Confere o gatilho: disparado antes (a marca), ou o modelo aparece aprovado
+ * agora. Devolve se está disparado. Falha fechada: sem conseguir ler a marca
+ * ou a Meta, segue esperando. Nunca lança.
+ */
+export async function conferirGatilho() {
+  const modelo = config.acompanhamento.gatilhoModelo;
+  if (gatilho.disparado) return true;
+  try {
+    const marca = (await controle.lerMarcador(MARCA_GATILHO))?.valor ?? null;
+    let estado = estadoDoGatilho({ modelo, marca, aprovados: null });
+    if (estado === 'esperando' && oficialLigado(config.acompanhamento.canal)) {
+      estado = estadoDoGatilho({ modelo, marca, aprovados: await modelosAprovados({ forcar: true }) });
+    }
+    if (estado === 'dispara') {
+      const em = new Date().toISOString();
+      if (!(await controle.carimbarMarcador(MARCA_GATILHO, { modelo, em }))) return false;
+      gatilho = { disparado: true, em };
+      logger.warn(`[oficial] 🔔 GATILHO DISPARADO: a Meta aprovou "${modelo}". O acompanhamento do aluno passa ao número oficial` +
+        `${config.acompanhamento.envioAlunos ? ', e o envio sai da pausa' : ' (o envio segue pausado pela chave)'}.`);
+    } else if (estado === 'disparado') {
+      gatilho = { disparado: true, em: marca.em };
+      logger.info(`[oficial] Gatilho do aluno já disparado em ${marca.em} ("${modelo}")`);
+    }
+  } catch (err) {
+    logger.warn('[oficial] Gatilho não conferido:', err.message);
+  }
+  return gatilho.disparado;
 }
 
 // ── a janela de 24 h ───────────────────────────────────────────────────────
@@ -273,7 +312,7 @@ export async function enviarAoAluno({ phone, texto, sentBy, metadata = {}, nome 
 
   const corpo = textoDoModelo(f.modelo, f.campos);
   if (f.forma === 'modelo') {
-    const r = await whatsappOficial.enviarModelo(phone, f.modelo.nome, IDIOMA, f.campos);
+    const r = await whatsappOficial.enviarModelo(phone, f.modelo.nome, IDIOMA, f.campos, f.modelo.nomeados);
     await gravar({ phone, conteudo: corpo, contentType: 'text', sentBy, id: r.id, metadata: { ...noOficial, modelo: f.modelo.nome } });
     return { id: r.id, canal: CANAL_OFICIAL, forma: 'modelo' };
   }
@@ -287,7 +326,7 @@ export async function enviarAoAluno({ phone, texto, sentBy, metadata = {}, nome 
   };
   await reter(contato.phone ?? phone, item, { avisar: false });
   // Cada frente do aluno tem o seu aviso (o do relatório diz que é o relatório): sai sempre.
-  const r = await whatsappOficial.enviarModelo(phone, f.modelo.nome, IDIOMA, f.campos);
+  const r = await whatsappOficial.enviarModelo(phone, f.modelo.nome, IDIOMA, f.campos, f.modelo.nomeados);
   await gravar({
     phone, conteudo: corpo, contentType: 'text', sentBy: SENT_BY_AVISO, id: r.id,
     metadata: { canal: CANAL_OFICIAL, modelo: f.modelo.nome, retido: metadata.acompanhamento ?? metadata.avaliacao ?? true },

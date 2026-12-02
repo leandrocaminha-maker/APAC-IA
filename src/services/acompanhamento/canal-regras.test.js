@@ -7,6 +7,20 @@ import {
 import { ehPedidoDePausa } from './conversa.js';
 import { textoDoAceite } from './comandos.js';
 import { pedidoDaSituacao } from './envio.js';
+import { corpoDoModelo } from '../whatsapp-oficial-regras.js';
+import { estadoDoGatilho } from './canal-regras.js';
+
+test('o gatilho: espera o modelo aprovado, dispara uma vez e não volta atrás', () => {
+  const modelo = 'relat_agenda_atividades';
+  assert.equal(estadoDoGatilho({ modelo: '', marca: null, aprovados: new Set() }), 'sem_gatilho');
+  assert.equal(estadoDoGatilho({ modelo, marca: null, aprovados: new Set() }), 'esperando');
+  assert.equal(estadoDoGatilho({ modelo, marca: null, aprovados: null }), 'esperando');
+  assert.equal(estadoDoGatilho({ modelo, marca: null, aprovados: new Set([modelo]) }), 'dispara');
+  // Disparado, fica: mesmo que a Meta tire a aprovação depois.
+  assert.equal(estadoDoGatilho({ modelo, marca: { modelo, em: '2026-12-02T15:00:00Z' }, aprovados: new Set() }), 'disparado');
+  // A marca de outro modelo não vale para este.
+  assert.equal(estadoDoGatilho({ modelo, marca: { modelo: 'outro', em: '2026-12-02T15:00:00Z' }, aprovados: new Set() }), 'esperando');
+});
 import { pedidoDoConvite } from './encontros.js';
 import { assuntoDoAviso, avaliacaoVaiAConsultora, destinoDoPrazo, ehSaudacao, camposDaEquipe, horaDaUltimaEntrada, MODELOS_DA_REGUA } from './canal-regras.js';
 
@@ -148,12 +162,22 @@ test('a régua: só a reavaliação e o resultado têm modelo que é a mensagem'
   const ficha = { aluno: { primeiro_nome: 'Ana' }, proxima_avaliacao: '2026-12-15' };
   assert.deepEqual(pedidoDaSituacao('reavaliacao', ficha), { modelo: MODELOS.reavaliacao, campos: ['Ana', '15/12'] });
   assert.equal(pedidoDaSituacao('resultado_reavaliacao', ficha).modelo.nome, MODELOS.resultado.nome);
-  // As demais saem pelo aviso da régua, com o professor e o assunto.
+  // As demais saem pela abertura do relatório da agenda de atividades (02/12/2026).
   const comProf = { ...ficha, marcadores: { professor: 'rafael lima' } };
-  assert.deepEqual(pedidoDaSituacao('rotina', comProf), { modelo: MODELOS.atualizacao, campos: ['Ana', 'Rafael', 'a sua rotina de treinos'] });
-  assert.deepEqual(pedidoDaSituacao('ausencia', ficha).campos, ['Ana', 'a equipe da AP', 'os seus treinos']);
-  assert.equal(textoDoModelo(MODELOS.atualizacao, pedidoDaSituacao('ciclo_em_risco', comProf).campos),
-    'Olá, Ana, conforme você pediu ao se inscrever no programa de acompanhamento com Rafael, há uma nova atualização sobre o seu ciclo de musculação. Deseja ver agora?');
+  assert.deepEqual(pedidoDaSituacao('rotina', comProf), { modelo: MODELOS.agendaDeAtividades, campos: ['Ana'] });
+  for (const s of ['ausencia', 'retorno', 'porta_aberta', 'sem_agendamento', 'ciclo_em_risco', 'minimo_cumprido', 'nao_marca_app']) {
+    assert.equal(pedidoDaSituacao(s, ficha).modelo.nome, 'relat_agenda_atividades', s);
+  }
+  assert.equal(textoDoModelo(MODELOS.agendaDeAtividades, ['Ana']).split('\n')[0], 'Olá, Ana');
+  // O campo do modelo é nomeado: o envio leva o nome dele; nos numerados, não.
+  assert.deepEqual(corpoDoModelo('5511999990000', 'relat_agenda_atividades', 'pt_BR', ['Ana'], MODELOS.agendaDeAtividades.nomeados)
+    .template.components[0].parameters, [{ type: 'text', parameter_name: 'nome', text: 'Ana' }]);
+  assert.deepEqual(corpoDoModelo('5511999990000', 'x', 'pt_BR', ['Ana']).template.components[0].parameters, [{ type: 'text', text: 'Ana' }]);
+  // O toque em "Ver" só pede o que estava retido: não chama a Leia.
+  assert.equal(ehToqueDeLiberar('Ver'), true);
+  // Sem o modelo aprovado, cai no aviso geral da régua.
+  assert.equal(formaDoEnvio({ aberta: false, pedido: pedidoDaSituacao('ausencia', ficha), aprovados: new Set([MODELOS.atualizacao.nome]), nome: 'Ana' })
+    .modelo.nome, MODELOS.atualizacao.nome);
   // O lembrete de agendar é do início desde 30/11/2026: tem aviso próprio.
   assert.equal(textoDoModelo(MODELOS.orientacoesInicio, pedidoDaSituacao('lembrete_agendamento', comProf).campos),
     'Oi, Ana! Separei as orientações da semana do seu programa com Rafael na AP Academia. Toque em *Receber* ou responda por aqui que eu te mando.');
@@ -197,8 +221,8 @@ test("início: a rotina só é do início nas primeiras semanas", () => {
   const nova = { aluno: { primeiro_nome: "Ana" }, fase: { lembrete_agendamento: true } };
   const antiga = { aluno: { primeiro_nome: "Ana" }, fase: {} };
   assert.equal(pedidoDaSituacao("rotina", nova).modelo.nome, "acomp_orientacoes_inicio");
-  assert.equal(pedidoDaSituacao("rotina", antiga).modelo.nome, "acomp_atualizacao_do_programa");
-  assert.equal(pedidoDaSituacao("ausencia", nova).modelo.nome, "acomp_atualizacao_do_programa");
+  assert.equal(pedidoDaSituacao("rotina", antiga).modelo.nome, "relat_agenda_atividades");
+  assert.equal(pedidoDaSituacao("ausencia", nova).modelo.nome, "relat_agenda_atividades");
 });
 
 test("início: sem aprovação na Meta, cai no aviso geral", () => {

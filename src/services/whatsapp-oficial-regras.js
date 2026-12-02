@@ -25,12 +25,16 @@ export function telefoneParaApi(bruto) {
  * @param {string} idioma - O código do modelo (`en_US`, `pt_BR`).
  * @param {string[]} [campos] - Os valores de {{1}}, {{2}}… do corpo, em ordem.
  */
-export function corpoDoModelo(telefone, nome, idioma, campos = []) {
+export function corpoDoModelo(telefone, nome, idioma, campos = [], nomes = null) {
   const template = { name: nome, language: { code: idioma } };
   if (campos.length) {
     template.components = [{
       type: 'body',
-      parameters: campos.map(texto => ({ type: 'text', text: String(texto) })),
+      // Modelo de campo NOMEADO ({{nome}}, criado no painel da Meta): cada
+      // valor leva o `parameter_name`. Nos numerados ({{1}}), vale a ordem.
+      parameters: campos.map((texto, i) => ({
+        type: 'text', ...(nomes?.[i] ? { parameter_name: nomes[i] } : {}), text: String(texto),
+      })),
     }];
   }
   return {

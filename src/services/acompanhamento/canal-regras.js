@@ -58,6 +58,7 @@ export const BOTAO = {
   verAvisos: 'Ver avisos',
   verAgora: 'Ver agora',
   verAgenda: 'Ver agenda',
+  verRelatorio: 'Ver',
   receberAvaliacao: 'Receber',
 };
 
@@ -307,6 +308,51 @@ export const TIPO_DE_ACOMPANHAMENTO = {
   ponte: 'uma mensagem de quem acompanha você',
 };
 
+Object.assign(MODELOS, {
+  // A abertura da RÉGUA desde 02/12/2026 (decisão do responsável): o modelo
+  // do relatório da agenda de atividades, criado por ele no painel da Meta e
+  // aprovado como utilidade. O que a régua tem a dizer sobre presença, treinos
+  // feitos, meta e ausência chega em resposta ao toque em "Ver", como
+  // conversa livre na janela de 24 h.
+  //
+  // O corpo é cópia do que está na Meta (o responsável corrigiu "agernda"
+  // em 02/12, e a correção voltou à análise): é o que a pessoa recebe, e é o
+  // que fica gravado. O campo é NOMEADO ({{nome}}): o envio manda
+  // `parameter_name` (`nomeados`).
+  agendaDeAtividades: {
+    nome: 'relat_agenda_atividades',
+    completo: false,
+    corpo: 'Olá, {{1}}\n\nHá novas informações no seu relatório da agenda de atividades na AP Academia.',
+    campos: ['nome'],
+    nomeados: ['nome'],
+    exemplos: ['Mario'],
+    botoes: [BOTAO.verRelatorio],
+  },
+});
+
+/**
+ * O gatilho do acompanhamento do aluno no número oficial. PURA.
+ *
+ *   sem_gatilho  não há modelo a esperar: valem as chaves do `.env`
+ *   disparado    já disparou antes, para este mesmo modelo (a marca)
+ *   dispara      a Meta mostra o modelo aprovado agora: grava a marca
+ *   esperando    ainda não: o aluno segue como estava
+ *
+ * Disparado, não volta atrás: se a Meta pausar o modelo depois, o número do
+ * QR code e o canal não ficam indo e voltando.
+ */
+export function estadoDoGatilho({ modelo, marca, aprovados }) {
+  if (!modelo) return 'sem_gatilho';
+  if (marca?.modelo === modelo && marca.em) return 'disparado';
+  return aprovados?.has(modelo) ? 'dispara' : 'esperando';
+}
+
+/** O pedido da abertura da régua: o relatório da agenda de atividades. Sem nome, não há aviso. */
+export function pedidoDaAgenda({ nome }) {
+  const n = String(nome ?? '').trim();
+  return n ? { modelo: MODELOS.agendaDeAtividades, campos: [n] } : null;
+}
+
 /** O pedido do aviso da régua para uma situação. Sem nome, não há aviso. */
 export function pedidoDaAtualizacao({ nome, professor, situacao }) {
   if (!String(nome ?? '').trim()) return null;
@@ -523,7 +569,7 @@ export function ehToqueQueSoConfirma(texto) {
 /** O toque que só pede o conteúdo retido. */
 export function ehToqueDeLiberar(texto) {
   const t = String(texto ?? '').trim().toLowerCase();
-  return [BOTAO.ver, BOTAO.verAgora, BOTAO.verAgenda, BOTAO.receber, BOTAO.comecar, BOTAO.verAvisos, BOTAO.receberAvaliacao].some(b => b.toLowerCase() === t);
+  return [BOTAO.ver, BOTAO.verRelatorio, BOTAO.verAgora, BOTAO.verAgenda, BOTAO.receber, BOTAO.comecar, BOTAO.verAvisos, BOTAO.receberAvaliacao].some(b => b.toLowerCase() === t);
 }
 
 /**
