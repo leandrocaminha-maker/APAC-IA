@@ -35,6 +35,7 @@ import { limiteEnvio } from '../limite-envio.js';
 import { SENT_BY_REGUA } from './conversa.js';
 import { enviarAoAluno, envioAosAlunosPausado, peloOficial } from './canal.js';
 import { MODELOS, pedidoDaAgenda, pedidoDoInicio } from './canal-regras.js';
+import { esperaOInformativo } from './informativo-alunos.js';
 import { primeiroNome } from './render.js';
 
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -143,6 +144,9 @@ export async function enviarDisparos({ agora = new Date() } = {}) {
       const mundo = await lerMundo(disparo, new Date());
       const motivo = motivoParaNaoSair(mundo);
       if (motivo) { await marcar(disparo, 'cancelado', motivo); continue; }
+      // O informativo da mudança de número vem antes: a régua deste aluno
+      // espera (segue pendente) até o dia seguinte ao dele.
+      if (await esperaOInformativo({ inscricao: mundo.inscricao, nome: mundo.ficha?.aluno?.primeiro_nome })) continue;
       if (teto > 0 && enviadosHoje >= teto) {
         await marcar(disparo, 'cancelado', `Sub-teto do acompanhamento atingido (${teto} por dia).`);
         continue;

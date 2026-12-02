@@ -1,6 +1,6 @@
 # Estado do projeto — handoff
 
-> **02/12/2026: o ACOMPANHAMENTO DO ALUNO está ENGATILHADO para o número oficial — passa sozinho, e sai da pausa, quando a Meta aprovar o modelo `relat_agenda_atividades` (em análise depois de uma correção). A régua abre por esse modelo e segue como conversa na janela de 24 h. O informativo da mudança aos alunos continua desligado (primeira seção).**
+> **02/12/2026: o ACOMPANHAMENTO DO ALUNO está ENGATILHADO para o número oficial — passa sozinho, e sai da pausa, quando a Meta aprovar o modelo `relat_agenda_atividades` (em análise depois de uma correção). A régua abre por esse modelo e segue como conversa na janela de 24 h. O informativo da mudança aos alunos sai junto, e a régua de cada um volta no dia seguinte ao dele (primeira seção).**
 > **02/12/2026, 10h45: treino de aluno com contrato ativo não vira mais aula experimental (deploy de `395f415`).** A Denise (lead 1452) comprou o AQUA ANUAL no balcão em 10/11, a Leia a rebaixou de aluna para lead em 11/11 (resposta automática do consultório dela, "na dúvida, é lead"), e de 19/11 a 02/12 cada treino do plano foi lido como experimental remarcada: um lembrete e três "como foi a aula?". No código: `conferirAulaNoEvo` não lê a agenda do cadastro de aluno com contrato ativo e passa o atendimento para o relacionamento (`{ aluno: true }`; a exceção é `metadata.aula_vendida`); `situacaoDaAula` com `comContrato` mantém a aula conhecida e só remarca para sessão por vir da MESMA atividade; `definir_tipo_atendimento` consulta o EVO antes de a Leia marcar como lead quem tem cadastro de aluno; `tipo_contato='aluno'` chega à Leia como aluno matriculado. No banco, à mão: os leads 1452, 279, 1240, 1354, 1468, 1710 e 1747 (os 7 alunos ativos entre 174 abertos na venda) foram para o relacionamento. Não medido: atendimentos já encerrados que passaram pelo mesmo defeito. Não coberto: aluno ativo sem `evo_id_member` no lead só é reconhecido pela varredura do silêncio.
 > **02/12/2026: a janela de 24 h passou a contar da hora em que a pessoa ESCREVEU (`metadata.enviada_em`), e não da chegada.** A Meta entregou toques com mais de 24 h de atraso e 3 textos à equipe foram recusados depois de aceitos (131047), um deles um encaminhamento urgente. Agora: reação não abre janela; toque atrasado não solta retido; recusa tardia de texto da equipe vira retido com aviso (`recuperarRecusada`; mídia e ponte não); prazo de encaminhamento não entregue ganha mais um prazo UMA vez e depois anda como "não recebeu"; retido entregue conta o prazo da entrega. Não cobre a recusa tardia do que vai ao aluno.
 > **01/12/2026, 10h46: a EQUIPE está no número oficial (`EQUIPE_CANAL=oficial` no `.env` da VPS, cópia em `.env.bak-equipe-oficial-2026-12-01`; código `d9464b4`).** Agenda dos testes, briefing, gerência, PA e retorno da aula saem pelo 11 98222-6548 com o modelo `equipe_agenda_e_solicitacoes` (utility). Ensaio às 10h42 com o número do responsável: aviso entregue, toque em "Ver agenda" liberou o retido. `EQUIPE_CANAL_SO_PARA` (telefones, vírgula) restringe o desvio a alguns números — serve para devolver alguém ao principal. O ACOMPANHAMENTO continua PAUSADO e com o canal no principal (`ACOMPANHAMENTO_CANAL` vazia): **trocar o canal antes de tirar a pausa**, senão a régua volta ao principal. Avisos da avaliação no oficial desde 30/11 (`AVALIACAO_CANAL=oficial`). Medida no principal (conversas frias por dia útil): ~30 entre 23 e 27/11, 19 em 30/11 (um dia só, acompanhamento pausado e número na rampa: não mede a transferência). Parte vem de pessoas, sem teto; 6 das 19 de 30/11 não têm registro no banco e a origem não está provada.
@@ -66,9 +66,21 @@ Meta, segue esperando. `npm run oficial -- gatilho` mostra o estado.
 No dia do disparo saem os disparos da régua que já estavam pendentes e na
 hora (até o sub-teto de 8 por dia) e os relatórios publicados durante a pausa.
 
-**O informativo da mudança a quem já ativou continua DESLIGADO**
-(`ACOMPANHAMENTO_INFORMATIVO_ALUNOS`): não foi pedido junto. Sem ele, a
-primeira mensagem do número novo é a abertura da agenda.
+**O informativo da mudança a quem já ativou está LIGADO junto**
+(`ACOMPANHAMENTO_INFORMATIVO_ALUNOS=true`, decisão do responsável em 02/12, à
+tarde). Ele segue o gatilho: só sai com o aluno no número oficial.
+
+- Vai UMA vez a cada inscrição ativa de ANTES do disparo do gatilho
+  (`ehDeAntesDaMudanca`): quem ativar depois já ativa pelo número novo, e o
+  aceite diz. Até 40 por ciclo, na janela de contato.
+- **A régua de cada aluno espera o informativo dele** e só volta no dia
+  seguinte (`reguaEsperaOInformativo`, `esperaOInformativo` em
+  `informativo-alunos.js`, lido no laço de `envio.js`): o disparo segue
+  pendente, e o do dia que passou é cancelado como sempre. É para o aluno não
+  receber duas aberturas de um número desconhecido no mesmo dia. Relatório e
+  lembrete de encontro e de testes têm data, e NÃO esperam.
+- Então, no dia do disparo: sai o informativo aos 29 (os de 02/12) e o que tem
+  data; a régua começa no dia seguinte.
 
 **A abertura da régua** (`pedidoDaSituacao`, `envio.js`): depois do início
 (que tem os modelos `acomp_programa_pronto` e `acomp_orientacoes_inicio`),

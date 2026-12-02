@@ -73,6 +73,8 @@ const oficialLigado = (canal) => canal === CANAL_OFICIAL && whatsappOficial.conf
 export const MARCA_GATILHO = 'oficial:gatilho_alunos';
 let gatilho = { disparado: !config.acompanhamento.gatilhoModelo, em: null };
 export const gatilhoDisparado = () => gatilho.disparado;
+/** Quando o gatilho disparou (ISO), ou null: sem gatilho, ou ainda esperando. */
+export const gatilhoEm = () => gatilho.em;
 
 /** Por qual número o acompanhamento fala com o aluno agora. */
 export function canalDoAluno() {

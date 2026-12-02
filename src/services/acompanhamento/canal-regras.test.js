@@ -32,7 +32,32 @@ test('os modelos da régua em ensaio passam nas regras da Meta, sem repetir nome
     nomes.add(m.nome);
   }
 });
-import { quemRecebe } from './informativo-alunos.js';
+import { quemRecebe, reguaEsperaOInformativo } from './informativo-alunos.js';
+
+test('a régua espera o informativo da mudança: até o dia seguinte ao dele, e só de quem é de antes', () => {
+  const agora = new Date('2026-12-03T15:00:00Z'); // 12h em São Paulo
+  const base = { ligado: true, deAntes: true, temNome: true, agora };
+  assert.equal(reguaEsperaOInformativo({ ...base, enviadoEm: undefined }), true, 'ainda não saiu');
+  assert.equal(reguaEsperaOInformativo({ ...base, enviadoEm: '2026-12-03T13:00:00Z' }), true, 'saiu hoje');
+  assert.equal(reguaEsperaOInformativo({ ...base, enviadoEm: '2026-12-02T20:00:00Z' }), false, 'saiu ontem');
+  // 1h UTC de 03/12 ainda é 02/12 à noite em São Paulo: já é "ontem".
+  assert.equal(reguaEsperaOInformativo({ ...base, enviadoEm: '2026-12-03T01:00:00Z' }), false);
+  assert.equal(reguaEsperaOInformativo({ ...base, enviadoEm: 'suprimido' }), false);
+  assert.equal(reguaEsperaOInformativo({ ...base, ligado: false }), false, 'informativo desligado');
+  assert.equal(reguaEsperaOInformativo({ ...base, deAntes: false }), false, 'ativou pelo número novo');
+  assert.equal(reguaEsperaOInformativo({ ...base, temNome: false }), false, 'sem nome o informativo não sai');
+});
+
+test('o informativo só vai a quem ativou antes da mudança de número', () => {
+  const ativas = [
+    { cliente_id: 'a', phone: '1', ativado_em: '2026-11-10T12:00:00Z' },
+    { cliente_id: 'b', phone: '2', ativado_em: '2026-12-05T12:00:00Z' },
+    { cliente_id: 'c', phone: '3' },
+  ];
+  const nomes = new Map([['a', 'Ana'], ['b', 'Bia'], ['c', 'Caio']]);
+  assert.deepEqual(quemRecebe(ativas, {}, nomes, 40, '2026-12-02T18:00:00Z').map(p => p.cliente_id), ['a', 'c']);
+  assert.deepEqual(quemRecebe(ativas, {}, nomes, 40, null).map(p => p.cliente_id), ['a', 'b', 'c']);
+});
 
 test('o assunto do aviso à equipe: a primeira linha, limpa e curta', () => {
   assert.equal(assuntoDoAviso('*Agenda de testes de hoje* 📋\n• 9h · Ana'), 'Agenda de testes de hoje');
