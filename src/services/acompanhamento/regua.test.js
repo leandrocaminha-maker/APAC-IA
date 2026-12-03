@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diasEntre, horaPorExtenso, preencher, valoresDaFicha } from './render.js';
+import { diasEntre, horaPorExtenso, nomeParaAEquipe, preencher, valoresDaFicha } from './render.js';
 import {
   PRIORIDADE, avisosDaEquipe, camadasDe, cicloDe, candidatosDe, cicloDoTreino, decidir, diaPorExtenso, emLista, emRodizio, fasesDaFicha, horaPrevista, resumirTreinos, treinoVigente, leituraDaAgenda, limiteAusencia, modalidadesNaAgenda, semanaDosDiasFixos, situacaoDoDia,
 } from './regua.js';
@@ -1037,4 +1037,12 @@ test('ausência: a ida à avaliação contradiz o aviso do EVO (M6)', () => {
   const a = decidir({ ficha: antiga, modelos: modelosAgenda, historico: h0, hoje: '2026-10-10', modo: 'ensaio',
     sinais: [{ dia: '2026-10-10', dias: 10 }] });
   assert.equal(a.situacao, 'ausencia');
+});
+
+test('o nome do aluno no aviso à equipe: o completo da ficha, e o primeiro nome na ficha de antes', () => {
+  assert.equal(nomeParaAEquipe({ aluno: { primeiro_nome: 'Maria', nome_completo: 'Maria da Silva' } }), 'Maria da Silva');
+  assert.equal(nomeParaAEquipe({ aluno: { primeiro_nome: 'Maria' } }), 'Maria', 'ficha de antes do campo');
+  assert.equal(nomeParaAEquipe({ aluno: { primeiro_nome: 'Maria', nome_completo: '  ' } }), 'Maria', 'campo em branco');
+  assert.equal(nomeParaAEquipe({ aluno: {} }), 'Aluno');
+  assert.equal(nomeParaAEquipe(null), 'Aluno');
 });

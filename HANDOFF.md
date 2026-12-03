@@ -121,6 +121,17 @@ que ele aprovou e não se reescreve sem pedido. Vale também depois: modelo
 reclassificado para marketing para os convites. Conferir:
 `npm run oficial -- modelos` e o log `[troca-treino]`.
 
+**O encaminhamento à equipe leva o NOME COMPLETO do aluno (03/12/2026,
+pedido dos professores).** A ficha do Prescrev ganhou `aluno.nome_completo`
+(a versão da ficha continua 4: campo a mais), e `nomeParaAEquipe`
+(`render.js`) o põe no `aluno` do encaminhamento — a linha "Aluno(a)" do
+briefing, o "Anotado: …" e o cabeçalho das mensagens da ponte ao professor.
+Ficha de antes do campo cai no primeiro nome, e o encaminhamento já aberto
+fica com o nome com que nasceu. As agendas (testes, encontros), a PA, os
+avisos da avaliação e o aviso da troca de treino já levavam o nome completo.
+Ao ALUNO nada muda: primeiro nome. O `{nome}` no texto da conduta continua o
+primeiro nome (é prosa; quem identifica é a linha "Aluno(a)").
+
 **O informativo da mudança a quem já ativou está LIGADO junto**
 (`ACOMPANHAMENTO_INFORMATIVO_ALUNOS=true`, decisão do responsável em 02/12, à
 tarde). Ele segue o gatilho: só sai com o aluno no número oficial.

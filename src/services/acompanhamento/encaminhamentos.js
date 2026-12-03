@@ -55,6 +55,7 @@ import { inicioDoDiaSP } from '../limite-envio.js';
 import { buscarEquipe } from './prescrev.js';
 import { emHorario, prazoDaResposta, proximoInicio, quandoEnviar } from './horario.js';
 import { destinoDoPrazo } from './canal-regras.js';
+import { nomeParaAEquipe } from './render.js';
 import {
   SEM_ENCAMINHAMENTO, acompanhamentoDaFicha, combinadoDaFicha, coordenadorDePlantao, destinoDoAluno, mesmoNumero, rotear,
   textoDaResposta, textoDoBriefing,
@@ -194,7 +195,7 @@ export async function registrarDaRegua({ ficha, avisos, treinos, hoje, equipe, a
         ? 'para o consultor responsável, que chega do EVO na M5: até lá, a coordenação' : n));
     }
     const texto = textoDoBriefing({
-      aluno: ficha.aluno?.primeiro_nome ?? 'Aluno',
+      aluno: nomeParaAEquipe(ficha),
       idade: ficha.aluno?.idade ?? null,
       motivo: aviso.motivo,
       urgencia: aviso.urgencia,
@@ -210,7 +211,7 @@ export async function registrarDaRegua({ ficha, avisos, treinos, hoje, equipe, a
     // briefing sai — no horário de quem recebe.
     const real = config.acompanhamento.encaminhamentosReais;
     const enc = {
-      id: randomUUID(), chave, origem: 'regua', cliente_id: ficha.cliente_id, aluno: ficha.aluno?.primeiro_nome ?? 'Aluno',
+      id: randomUUID(), chave, origem: 'regua', cliente_id: ficha.cliente_id, aluno: nomeParaAEquipe(ficha),
       aluno_phone: alunoPhone, motivo_codigo: aviso.codigo, motivo: aviso.motivo, urgencia: aviso.urgencia, resumo: aviso.texto,
       professor_profile_id: professor?.profile_id ?? null, professor_nome: professor?.nome ?? null,
       destino_origem: professor?.origem ?? null,
@@ -270,7 +271,7 @@ export async function registrarDaLeia({ ficha, categoria, urgencia, resumo, phon
   // O número de quem está conversando com a Leia: é o da conversa.
   const alunoPhone = phoneAluno ?? telefoneValido(ficha.aluno?.celular_cadastro);
   const texto = textoDoBriefing({
-    aluno: ficha.aluno?.primeiro_nome ?? 'Aluno', idade: ficha.aluno?.idade ?? null, motivo, urgencia, resumo,
+    aluno: nomeParaAEquipe(ficha), idade: ficha.aluno?.idade ?? null, motivo, urgencia, resumo,
     combinado: combinadoDaFicha(ficha), acompanhamento: acompanhamentoDaFicha(ficha),
     ponte: !!alunoPhone,
     linkFicha: linkDaFicha(ficha.cliente_id),
@@ -278,7 +279,7 @@ export async function registrarDaLeia({ ficha, categoria, urgencia, resumo, phon
   const real = config.acompanhamento.encaminhamentosReais;
   const enc = {
     id: randomUUID(), chave: `leia:${ficha.cliente_id}:${randomUUID()}`, origem: 'leia', cliente_id: ficha.cliente_id,
-    aluno: ficha.aluno?.primeiro_nome ?? 'Aluno', aluno_phone: alunoPhone, motivo_codigo: categoria, motivo, urgencia, resumo,
+    aluno: nomeParaAEquipe(ficha), aluno_phone: alunoPhone, motivo_codigo: categoria, motivo, urgencia, resumo,
     professor_profile_id: professor?.profile_id ?? null, professor_nome: professor?.nome ?? null,
     destino_origem: professor?.origem ?? null, nivel: rota.nivel,
     destinatario_profile_id: rota.pessoa?.profile_id ?? null, destinatario_nome: rota.pessoa?.nome ?? null,

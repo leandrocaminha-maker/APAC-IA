@@ -48,6 +48,18 @@ export function primeiroNome(nome) {
   return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
 }
 
+/**
+ * O nome do aluno num aviso à EQUIPE: o nome completo da ficha (03/12/2026,
+ * pedido dos professores — dois alunos de mesmo primeiro nome chegavam
+ * iguais no encaminhamento). A ficha de antes do campo, ou sem ele, cai no
+ * primeiro nome. Ao ALUNO a mensagem segue com o primeiro nome: não use esta
+ * função em texto que vai a ele.
+ */
+export function nomeParaAEquipe(ficha) {
+  const completo = String(ficha?.aluno?.nome_completo ?? '').trim();
+  return completo || String(ficha?.aluno?.primeiro_nome ?? '').trim() || 'Aluno';
+}
+
 /** Dias de `de` até `ate`, as duas datas 'AAAA-MM-DD'. Negativo se `ate` já passou. */
 export function diasEntre(de, ate) {
   const [a, b] = [de, ate].map(d => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)));
