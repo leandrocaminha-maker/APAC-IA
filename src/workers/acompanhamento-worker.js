@@ -38,6 +38,7 @@ import { enviarInformativoDaEquipe } from '../services/informativo-equipe.js';
 import { conferirGatilho } from '../services/acompanhamento/canal.js';
 import { enviarInformativoDosAlunos } from '../services/acompanhamento/informativo-alunos.js';
 import { avisarAgendaDeEncontros, convidarParaEncontros, lembrarVesperaDosEncontros } from '../services/acompanhamento/encontros.js';
+import { cicloDaTrocaDeTreino } from '../services/acompanhamento/troca-treino.js';
 
 let rodando = false;
 
@@ -112,6 +113,10 @@ async function cicloDosEncaminhamentos() {
     // o lembrete de aferir a quem dá a aula ou a um professor no turno.
     // Desligado até ACOMPANHAMENTO_PA=true.
     await lembrarAfericoesDePa();
+    // A entrada pela troca de treino (migration 024): o convite com o link do
+    // questionário, a chegada do formulário, o aviso ao professor e a oferta
+    // do encontro. Desligada até ACOMPANHAMENTO_TROCA_TREINO=true.
+    await cicloDaTrocaDeTreino();
     await processarEncaminhamentos();
     // O informativo do número novo de avisos (API oficial), uma vez a cada
     // um da equipe, no horário de trabalho. Desligado até

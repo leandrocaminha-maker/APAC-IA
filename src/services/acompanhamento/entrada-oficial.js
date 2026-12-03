@@ -38,6 +38,7 @@ import * as ativacao from './ativacao.js';
 import * as leia from './leia.js';
 import * as equipe from './equipe.js';
 import * as ponte from './ponte.js';
+import * as trocaTreino from './troca-treino.js';
 import { equipeAtivada } from './encaminhamentos.js';
 import { lerComandoEquipe, mesmoNumero } from './comandos.js';
 import { SENT_BY_LEIA, ehPedidoDePausa } from './conversa.js';
@@ -248,6 +249,18 @@ export async function tratarMensagem(item) {
         .catch(err => logger.warn('[oficial] Cartão de contato não saiu:', err.message)),
     })) return;
     if (await ativacao.tratarPausa({ phone, content: texto, responder: porta })) return;
+
+    // A troca de treino (024): quem recebeu a oferta do encontro e respondeu.
+    // "Sim" marca; outra coisa vai ao professor. Antes dos toques que só
+    // confirmam: "Combinado" digitado aqui é um sim. O toque que só pede o
+    // conteúdo retido não é resposta.
+    if (['text', 'audio'].includes(tipo) && !semTranscricao && !ehToqueDeLiberar(texto)) {
+      try {
+        if (await trocaTreino.tratarResposta({ phone, texto: texto.replace(/^\[áudio\]\s*/, ''), responder })) return;
+      } catch (err) {
+        logger.error(`[oficial] Troca de treino falhou com ${phone}: ${err.message}`);
+      }
+    }
 
     if (liberado && !liberado.entregues && liberado.vencidos && ehToqueDeLiberar(texto)) { await responder(TEXTOS.vencido); return; }
     if (ehToqueDeLiberar(texto) || ehToqueQueSoConfirma(texto)) return;

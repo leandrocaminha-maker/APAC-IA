@@ -146,6 +146,8 @@ async function submeter() {
   const alvo = args.length ? TODOS().filter(m => args.includes(m.nome)) : Object.values(MODELOS);
   for (const m of alvo) {
     if (m.aposentado) continue;
+    // O rascunho espera a revisão do responsável: só vai pedido pelo nome.
+    if (m.rascunho && !args.includes(m.nome)) { console.log(`rascunho      ${m.nome}: não enviado (passe o nome para submeter)`); continue; }
     if (conta.has(m.nome)) { console.log(`já na conta   ${m.nome} (${conta.get(m.nome).status})`); continue; }
     const problemas = problemasDoModelo(m);
     if (problemas.length) { console.log(`NÃO enviado   ${m.nome}: ${problemas.join('; ')}`); continue; }

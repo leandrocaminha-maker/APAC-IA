@@ -371,6 +371,19 @@ Object.assign(MODELOS, {
     exemplos: ['Fernanda', '15/12'],
     botoes: [BOTAO.combinado],
   },
+  // A entrada pela troca de treino (03/12/2026), a quem AINDA NÃO está no
+  // Prescrev: o treino perto de vencer e o questionário, que segue no toque.
+  // O corpo foi aprovado pelo responsável em 03/12/2026, como está.
+  trocaTreino: {
+    nome: 'acomp_troca_treino',
+    completo: false,
+    corpo: 'Oi, {{1}}! Aqui é da AP Academia. O seu treino de musculação atual vale até {{2}}. ' +
+      'Pra equipe preparar o treino novo, tenho um questionário pra te enviar. ' +
+      `Toque em *${BOTAO.receberAvaliacao}* ou responda por aqui que eu mando.`,
+    campos: ['nome', 'validade_treino'],
+    exemplos: ['Fernanda', '15/12'],
+    botoes: [BOTAO.receberAvaliacao],
+  },
 });
 
 /** O pedido das situações do treino: o modelo com a data. Sem nome ou sem a data, null. */

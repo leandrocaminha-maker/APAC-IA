@@ -502,6 +502,22 @@ export const config = {
       habilitado: env('ACOMPANHAMENTO_PA', 'false') === 'true',
     },
 
+    // A entrada pela troca de treino (03/12/2026, migration 024): o convite
+    // com o link do questionário a quem está com o treino de musculação
+    // vencendo em até 7 dias e ainda não está no Prescrev; o aviso ao
+    // professor quando o formulário chega (crítico ou não); a oferta do
+    // encontro no início do treino. Nasce DESLIGADA, em dois degraus:
+    // `habilitado` liga o levantamento, e cada convite vira 'simulado' (o
+    // texto que sairia, sem ir ao WhatsApp); `envio` manda de verdade — só
+    // pelo número oficial e com o modelo `acomp_troca_treino` aprovado. Liga
+    // depois de o responsável revisar as frases.
+    trocaTreino: {
+      habilitado: env('ACOMPANHAMENTO_TROCA_TREINO', 'false') === 'true',
+      envio: env('ACOMPANHAMENTO_TROCA_TREINO_ENVIO', 'false') === 'true',
+      // Convites por dia: cada um abre um encontro na agenda do professor.
+      tetoDiario: parseInt(env('ACOMPANHAMENTO_TROCA_TREINO_TETO', '10'), 10),
+    },
+
     prescrev: {
       url: env('PRESCREV_URL', 'https://prescrev.apacademia.com.br'),
       // O mesmo valor do ACOMPANHAMENTO_SECRET no .env do Prescrev.

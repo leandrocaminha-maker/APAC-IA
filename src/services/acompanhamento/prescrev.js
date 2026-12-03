@@ -224,6 +224,45 @@ export async function questionarioRecebido({ evo, email, desde }) {
   return buscar(`/api/acompanhamento/questionario?${q}`);
 }
 
+/* --- a entrada pela troca de treino (Prescrev, 03/12/2026) ---------------- */
+
+/** A versão da troca de treino que este código sabe ler (TROCA_VERSION do Prescrev). */
+export const TROCA_VERSAO_LIDA = 1;
+
+function conferirVersaoDaTroca(r) {
+  if (r.versao > TROCA_VERSAO_LIDA) {
+    throw new Error(`Troca de treino na versão ${r.versao}, e este código lê até a ${TROCA_VERSAO_LIDA}: atualize o APAC.`);
+  }
+  return r;
+}
+
+/**
+ * O aluno da carteira recebe o convite com o link do questionário? Quem já
+ * está no Prescrev (avaliado, já entrado pela troca, ou com anamnese recente)
+ * não recebe. Vem com as frases.
+ * @returns {Promise<{convidar: boolean, motivo: string|null, cliente_id: string|null, mensagens: object, avisos: object}>}
+ */
+export async function situacaoNaTroca({ evo, email }) {
+  const q = new URLSearchParams();
+  if (evo) q.set('evo', String(evo));
+  if (email) q.set('email', String(email));
+  return conferirVersaoDaTroca(await buscar(`/api/acompanhamento/troca-de-treino?${q}`));
+}
+
+/**
+ * O formulário do convidado chegou depois de `desde`? Chegou: o Prescrev
+ * grava a marca de troca de treino e o professor do treino no EVO (dos não
+ * críticos) e devolve o crítico, o professor, a frase ao aluno com o horário
+ * sugerido e o aviso à equipe. Repetir não grava de novo.
+ */
+export async function entradaPelaTrocaNoPrescrev({ evo, email, professorEvo, desde }) {
+  const q = new URLSearchParams({ acao: 'entrada', desde: new Date(desde).toISOString() });
+  if (evo) q.set('evo', String(evo));
+  if (email) q.set('email', String(email));
+  if (professorEvo) q.set('professor_evo', String(professorEvo));
+  return conferirVersaoDaTroca(await buscar(`/api/acompanhamento/troca-de-treino?${q}`, { metodo: 'POST', timeout: 60_000 }));
+}
+
 const EQUIPE_CACHE_MS = 5 * 60_000;
 let cacheEquipe = { em: 0, equipe: null };
 
