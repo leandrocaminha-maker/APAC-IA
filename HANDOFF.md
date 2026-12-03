@@ -94,6 +94,33 @@ Meta, segue esperando. `npm run oficial -- gatilho` mostra o estado.
 No dia do disparo saem os disparos da régua que já estavam pendentes e na
 hora (até o sub-teto de 8 por dia) e os relatórios publicados durante a pausa.
 
+**O gatilho disparou em 03/12/2026, às 10h58** (a Meta aprovou
+`relat_agenda_atividades`, `acomp_treino_novo` e `acomp_treino_vencendo`).
+Conferido no banco à tarde: informativo aos 31 inscritos, 8 avisos de
+relatório (7 PDFs entregues no toque), 2 convites de encontro, nenhuma falha,
+qualidade GREEN. A régua do dia não mandou: esperava o informativo.
+
+**O sub-teto da régua está DESLIGADO na VPS desde 03/12/2026, 16h38**
+(`ACOMPANHAMENTO_TETO_DIARIO=0`, decisão do responsável; cópia do `.env` em
+`.env.bak-teto-acomp-2026-12-03`). Os 8 por dia eram a fatia da régua no teto
+do número principal (D5 do plano), e tinham ficado na migração sem motivo
+próprio da API oficial. Vale a partir da rodada de 04/12; a de 03/12 já
+tinha marcado 11 como bloqueados pelo sub-teto. O convite da troca de treino
+tem o teto dele (`ACOMPANHAMENTO_TROCA_TREINO_TETO`), que não mudou.
+
+**O convite da troca de treino está ARMADO desde 03/12/2026, à tarde, e só
+sai como UTILIDADE** (decisão do responsável: "sim, só se utilidade").
+`ACOMPANHAMENTO_TROCA_TREINO_ENVIO=true` na VPS; o modelo `acomp_troca_treino`
+estava PENDING e a Meta já o mostrava como MARKETING (de manhã, na submissão,
+era utility). `enviarConvites` lê `estadoSoUtilidade` (`canal-regras.js`,
+sobre `modelosPorCategoria` de `canal.js`): aprovado como utilidade, os
+convites saem sozinhos em até 10 min (os 'simulado' inclusive, 10 por dia);
+aprovado em outra categoria, ESPERAM, e o log diz uma vez (`A Meta aprovou …
+fora de UTILIDADE`) — aí a decisão é dele: pagar marketing ou mexer no texto,
+que ele aprovou e não se reescreve sem pedido. Vale também depois: modelo
+reclassificado para marketing para os convites. Conferir:
+`npm run oficial -- modelos` e o log `[troca-treino]`.
+
 **O informativo da mudança a quem já ativou está LIGADO junto**
 (`ACOMPANHAMENTO_INFORMATIVO_ALUNOS=true`, decisão do responsável em 02/12, à
 tarde). Ele segue o gatilho: só sai com o aluno no número oficial.

@@ -33,6 +33,12 @@
  * não cai no aviso genérico do acompanhamento, que fala de um programa que
  * este aluno ainda não tem.
  *
+ * E só sai se a Meta mantiver o modelo como UTILIDADE (decisão do
+ * responsável, 03/12/2026, com o modelo em análise e já mostrado como
+ * marketing): aprovado em outra categoria, o convite ESPERA a decisão dele —
+ * pagar marketing ou mexer no texto. Vale também depois: se a Meta
+ * reclassificar o modelo, os convites param.
+ *
  * O aviso à equipe não leva nada da anamnese: diz se há alerta crítico e dá o
  * endereço do quadro resumo, onde o professor lê logado.
  */
@@ -47,8 +53,8 @@ import { estaSuprimido, hojeSP } from '../campanhas.js';
 import { buscarMembroPorId } from '../evo-client.js';
 import { telefonesDoMembro } from '../vendas-regras.js';
 import { lerCarteira } from './carteira-treinos.js';
-import { enviarAoAluno, envioAosAlunosPausado, modelosAprovados, peloOficial } from './canal.js';
-import { MODELOS } from './canal-regras.js';
+import { enviarAoAluno, envioAosAlunosPausado, modelosPorCategoria, peloOficial } from './canal.js';
+import { MODELOS, estadoSoUtilidade } from './canal-regras.js';
 import { equipeAtivada } from './encaminhamentos.js';
 import { rotear } from './comandos.js';
 import { reservarSessaoDoEncontro } from './encontros.js';
@@ -74,6 +80,8 @@ const TENTATIVAS_MAX = 3;
 const c = () => config.acompanhamento.trocaTreino ?? {};
 export const habilitado = () => c().habilitado === true;
 const envioReal = () => c().envio === true;
+// O estado do modelo na última passada: o log só fala quando ele muda.
+let ultimoEstadoDoModelo = null;
 
 const semTabela = (error) => error?.code === 'PGRST205' || error?.code === '42P01';
 let avisouSemTabela = false;
@@ -240,7 +248,19 @@ export async function enviarConvites(agora = new Date()) {
 
   if (real) {
     if (!peloOficial() || envioAosAlunosPausado()) return 0;
-    if (!(await modelosAprovados()).has(MODELOS.trocaTreino.nome)) return 0; // espera a Meta
+    const estado = estadoSoUtilidade({ nome: MODELOS.trocaTreino.nome, ...(await modelosPorCategoria()) });
+    if (estado !== 'sai') {
+      // Uma linha quando o estado muda, e não a cada ciclo.
+      if (estado !== ultimoEstadoDoModelo) {
+        logger[estado === 'outra_categoria' ? 'warn' : 'info'](estado === 'outra_categoria'
+          ? `[troca-treino] A Meta aprovou "${MODELOS.trocaTreino.nome}" fora de UTILIDADE: os convites esperam a decisão do responsável.`
+          : `[troca-treino] "${MODELOS.trocaTreino.nome}" ainda não aprovado na Meta: os convites esperam.`);
+      }
+      ultimoEstadoDoModelo = estado;
+      return 0;
+    }
+    if (ultimoEstadoDoModelo !== 'sai') logger.info(`[troca-treino] "${MODELOS.trocaTreino.nome}" aprovado como UTILIDADE: os convites saem.`);
+    ultimoEstadoDoModelo = estado;
   }
   const teto = Number.isFinite(c().tetoDiario) ? c().tetoDiario : 10;
   let cota = real ? Math.max(0, teto - await convidadosHoje(agora)) : pendentes.length;

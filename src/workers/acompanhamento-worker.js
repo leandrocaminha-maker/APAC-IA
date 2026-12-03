@@ -158,7 +158,7 @@ export async function startAcompanhamentoWorker() {
   if (c.dryRun) {
     logger.warn('[acompanhamento] Em ENSAIO — a régua decide e grava o que sairia; nada é enviado.');
   } else {
-    logger.warn(`[acompanhamento] ENVIO REAL ligado — a régua manda para quem ativou o WhatsApp, até ${c.tetoDiario} por dia.` +
+    logger.warn(`[acompanhamento] ENVIO REAL ligado — a régua manda para quem ativou o WhatsApp, ${c.tetoDiario > 0 ? `até ${c.tetoDiario} por dia` : 'sem sub-teto diário'}.` +
       (c.encaminhamentosReais ? ' Encaminhamentos reais.' : ' Encaminhamentos ainda simulados.'));
   }
   logger.info(`[acompanhamento] Worker iniciado (confere a cada ${c.minutos} min, roda a partir das ${c.hora}h)`);

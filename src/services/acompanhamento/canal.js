@@ -53,7 +53,7 @@ import { papelDoNumero } from '../gerencia.js';
 import { baixarRelatorio } from './prescrev.js';
 import { primeiroNome } from './render.js';
 import {
-  CANAL_EVOLUTION, CANAL_OFICIAL, estadoDoGatilho, IDIOMA, MODELOS, camposDaEquipe, formaDoEnvio, grafiasDoNumero, horaDaUltimaEntrada, janelaAberta, pedidoDaAtualizacao,
+  CANAL_EVOLUTION, CANAL_OFICIAL, aprovadosDaConta, estadoDoGatilho, IDIOMA, MODELOS, camposDaEquipe, formaDoEnvio, grafiasDoNumero, horaDaUltimaEntrada, janelaAberta, pedidoDaAtualizacao,
   retidoVale, textoDoModelo,
 } from './canal-regras.js';
 
@@ -101,7 +101,7 @@ export async function contatoDoNumero(phone, nome = null) {
 
 // ── os modelos aprovados na conta ──────────────────────────────────────────
 
-let aprovados = { em: 0, nomes: new Set() };
+let aprovados = { em: 0, nomes: new Set(), utilidade: new Set() };
 const VALIDADE_DOS_APROVADOS_MS = 10 * 60_000;
 
 /** Os nomes dos modelos APROVADOS em pt_BR. Guardado por 10 min; sem resposta da Meta, vale o último lido. */
@@ -109,14 +109,21 @@ export async function modelosAprovados({ forcar = false } = {}) {
   if (!forcar && Date.now() - aprovados.em < VALIDADE_DOS_APROVADOS_MS) return aprovados.nomes;
   try {
     const lista = await whatsappOficial.listarModelos();
-    aprovados = {
-      em: Date.now(),
-      nomes: new Set(lista.filter(m => m.status === 'APPROVED' && m.language === IDIOMA).map(m => m.name)),
-    };
+    aprovados = { em: Date.now(), ...aprovadosDaConta(lista, IDIOMA) };
   } catch (err) {
     logger.warn('[oficial] Modelos da conta não lidos:', err.message);
   }
   return aprovados.nomes;
+}
+
+/**
+ * Os aprovados e, entre eles, os que a Meta mantém como UTILIDADE — para o
+ * envio que só sai nessa categoria (`estadoSoUtilidade`). A mesma leitura e
+ * a mesma guarda de 10 min de `modelosAprovados`.
+ */
+export async function modelosPorCategoria(opcoes) {
+  await modelosAprovados(opcoes);
+  return { nomes: aprovados.nomes, utilidade: aprovados.utilidade };
 }
 
 /**

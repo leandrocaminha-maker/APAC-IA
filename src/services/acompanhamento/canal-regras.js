@@ -386,6 +386,31 @@ Object.assign(MODELOS, {
   },
 });
 
+/**
+ * Da lista de modelos da conta: os APROVADOS no idioma, e, entre eles, os que
+ * a Meta mantém como UTILIDADE. A categoria é da Meta, e muda sem aviso — na
+ * submissão e depois da aprovação —, por isso se lê a cada consulta.
+ * @param {Array<{name: string, status: string, category: string, language: string}>} lista
+ */
+export function aprovadosDaConta(lista, idioma = IDIOMA) {
+  const ok = (lista ?? []).filter(m => m.status === 'APPROVED' && m.language === idioma);
+  return {
+    nomes: new Set(ok.map(m => m.name)),
+    utilidade: new Set(ok.filter(m => m.category === 'UTILITY').map(m => m.name)),
+  };
+}
+
+/**
+ * O envio que só sai como UTILIDADE (o convite da troca de treino, decisão do
+ * responsável em 03/12/2026): 'sai' com o modelo aprovado e de utilidade;
+ * 'outra_categoria' quando a Meta o aprovou em outra (marketing) — espera a
+ * decisão do responsável, e não sai; 'esperando' enquanto não há aprovação.
+ */
+export function estadoSoUtilidade({ nome, nomes, utilidade }) {
+  if (utilidade?.has(nome)) return 'sai';
+  return nomes?.has(nome) ? 'outra_categoria' : 'esperando';
+}
+
 /** O pedido das situações do treino: o modelo com a data. Sem nome ou sem a data, null. */
 export function pedidoDoTreino({ nome, situacao, valores }) {
   const n = String(nome ?? '').trim();

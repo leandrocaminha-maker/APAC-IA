@@ -2602,7 +2602,7 @@ async function carregarAcompanhamento() {
   const c = r.config;
   const rod = r.rodada;
   $('#acomp-estado').innerHTML = [
-    `Worker diário: <b>${c.habilitado ? 'ligado' : 'desligado'}</b> · modo <b>${c.dryRun ? 'ensaio' : 'envio'}</b> · sub-teto ${c.tetoDiario}/dia`,
+    `Worker diário: <b>${c.habilitado ? 'ligado' : 'desligado'}</b> · modo <b>${c.dryRun ? 'ensaio' : 'envio'}</b> · ${c.tetoDiario > 0 ? `sub-teto ${c.tetoDiario}/dia` : 'sem sub-teto diário'}`,
     c.temSegredo ? '' : '<span style="color:var(--erro)">Falta ACOMPANHAMENTO_SECRET no .env: as fichas não chegam.</span>',
     rod ? `Última rodada: ${esc(diaPorExtenso(rod.dia))}, ${esc(horaCurta(rod.rodado_em))} (${esc(rod.origem)})` +
       (rod.sem_janela ? ' — dia sem janela de contato.' :

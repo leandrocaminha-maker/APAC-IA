@@ -454,6 +454,10 @@ export const config = {
     hora: parseInt(env('ACOMPANHAMENTO_HORA', '7'), 10),
 
     // Sub-teto do acompanhamento, dentro do teto do número (D5 do plano).
+    // Era uma fatia do teto do número principal (Baileys); 0 desliga. Na VPS
+    // está em 0 desde 03/12/2026 (decisão do responsável): pelo número
+    // oficial o limite é o da Meta, e a proteção é por aluno (uma por dia,
+    // a cadência, a parada depois de três sem resposta).
     tetoDiario: parseInt(env('ACOMPANHAMENTO_TETO_DIARIO', '8'), 10),
 
     // Teto próprio dos briefings à equipe, FORA do teto do número (D5): é
@@ -509,8 +513,10 @@ export const config = {
     // encontro no início do treino. Nasce DESLIGADA, em dois degraus:
     // `habilitado` liga o levantamento, e cada convite vira 'simulado' (o
     // texto que sairia, sem ir ao WhatsApp); `envio` manda de verdade — só
-    // pelo número oficial e com o modelo `acomp_troca_treino` aprovado. Liga
-    // depois de o responsável revisar as frases.
+    // pelo número oficial e com o modelo `acomp_troca_treino` aprovado COMO
+    // UTILIDADE (aprovado como marketing, espera a decisão do responsável).
+    // Liga depois de o responsável revisar as frases. Com `envio` ligado e o
+    // modelo em análise, fica ARMADO: sai sozinho quando a Meta aprovar.
     trocaTreino: {
       habilitado: env('ACOMPANHAMENTO_TROCA_TREINO', 'false') === 'true',
       envio: env('ACOMPANHAMENTO_TROCA_TREINO_ENVIO', 'false') === 'true',

@@ -8,7 +8,7 @@ import { ehPedidoDePausa } from './conversa.js';
 import { textoDoAceite } from './comandos.js';
 import { pedidoDaSituacao } from './envio.js';
 import { corpoDoModelo } from '../whatsapp-oficial-regras.js';
-import { estadoDoGatilho } from './canal-regras.js';
+import { aprovadosDaConta, estadoDoGatilho, estadoSoUtilidade } from './canal-regras.js';
 import { treinoNovo, treinoVencendoDoAluno, PRIORIDADE } from './regua.js';
 
 test('o treino novo: do segundo treino do programa, até 3 dias depois de começar, uma vez', () => {
@@ -349,4 +349,22 @@ test('prazo vencido: o que não chegou suspende uma vez, e depois anda dizendo a
   assert.equal(p(entregue, { prazoDaEntrega: new Date('2026-12-02T13:00:00Z') }).acao, 'recontar');
   assert.deepEqual(p(entregue), { acao: 'andar', porque: 'sem_resposta' });
   assert.deepEqual(p(null), { acao: 'andar', porque: 'sem_resposta' });
+});
+
+test('o envio que só sai como utilidade: aprovado como marketing, espera', () => {
+  const conta = (status, category, language = 'pt_BR') => aprovadosDaConta([
+    { name: 'acomp_troca_treino', status, category, language },
+    { name: 'relat_agenda_atividades', status: 'APPROVED', category: 'UTILITY', language: 'pt_BR' },
+  ]);
+  const estado = (...a) => estadoSoUtilidade({ nome: 'acomp_troca_treino', ...conta(...a) });
+  assert.equal(estado('PENDING', 'MARKETING'), 'esperando', 'em análise não sai, seja qual for a categoria mostrada');
+  assert.equal(estado('PENDING', 'UTILITY'), 'esperando');
+  assert.equal(estado('APPROVED', 'UTILITY'), 'sai');
+  assert.equal(estado('APPROVED', 'MARKETING'), 'outra_categoria', 'aprovado como marketing não sai');
+  assert.equal(estado('APPROVED', 'UTILITY', 'en_US'), 'esperando', 'o de outro idioma não conta');
+  assert.equal(estado('REJECTED', 'UTILITY'), 'esperando');
+  // Os aprovados de sempre não mudam: marketing aprovado continua na lista de nomes.
+  assert.ok(conta('APPROVED', 'MARKETING').nomes.has('acomp_troca_treino'));
+  assert.ok(!conta('APPROVED', 'MARKETING').utilidade.has('acomp_troca_treino'));
+  assert.equal(estadoSoUtilidade({ nome: 'x', ...aprovadosDaConta(null) }), 'esperando', 'sem leitura da conta, espera');
 });
