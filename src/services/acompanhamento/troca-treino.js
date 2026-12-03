@@ -57,7 +57,8 @@ import {
   buscarEquipe, entradaPelaTrocaNoPrescrev, marcarEncontroNoPrescrev, situacaoNaTroca,
 } from './prescrev.js';
 import {
-  DIAS_ESPERANDO_O_FORMULARIO, SENT_BY_TROCA, candidatosDaTroca, ddmm, oQueFazerComAResposta, preencher, recadoDoAluno,
+  DIAS_ESPERANDO_O_FORMULARIO, SENT_BY_TROCA, candidatosDaTroca, ddmm, desdeQuandoConta, oQueFazerComAResposta, preencher,
+  recadoDoAluno, vencidosDaTroca,
 } from './troca-treino-regras.js';
 
 const MARCA = 'acomp:troca_treino';
@@ -103,7 +104,8 @@ export async function levantarConvites(agora = new Date()) {
   const marca = (await lerMarcador(MARCA))?.valor ?? {};
   if (marca.levantado_em && agora.getTime() - Date.parse(marca.levantado_em) < LEVANTAR_A_CADA_MS) return 0;
 
-  const candidatos = candidatosDaTroca(await lerCarteira(), { agora, hoje: hojeSP(agora) });
+  const carteira = await lerCarteira();
+  const candidatos = candidatosDaTroca(carteira, { agora, hoje: hojeSP(agora) });
   let novos = 0;
   if (candidatos.length) {
     const { data: existentes, error } = await supabase.from(TABELA).select('id_member, treino_id')
@@ -144,9 +146,67 @@ export async function levantarConvites(agora = new Date()) {
       }
     }
   }
+  const peloProfessor = await registrarVencidos(carteira, agora).catch(err => {
+    logger.warn(`[troca-treino] Vencidos não registrados: ${err.message}`);
+    return 0;
+  });
+  if (peloProfessor) logger.info(`[troca-treino] ${peloProfessor} vencido(s) à espera do link pelo professor.`);
   await carimbarMarcador(MARCA, { ...marca, levantado_em: agora.toISOString() });
   if (novos) logger.info(`[troca-treino] ${novos} aluno(s) novo(s) na semana da troca.`);
   return novos;
+}
+
+/** O texto nulo é o que diz que nada foi enviado: a linha é de quem recebe o link do professor. */
+export const MOTIVO_PELO_PROFESSOR = 'Treino já vencido: o link vai pelo professor, e nada foi enviado.';
+
+/** Quem comprou ou tem avaliação física marcada há pouco já está no caminho da consulta. */
+async function comAvaliacaoRecente(ids, agora) {
+  const desde = new Date(agora.getTime() - 60 * 864e5).toISOString();
+  const { data, error } = await supabase.from('aval_avisos').select('id_member').in('id_member', ids).gte('created_at', desde);
+  if (error) return new Set(); // sem a tabela, ninguém tem
+  return new Set((data ?? []).map(x => x.id_member));
+}
+
+/**
+ * Os vencidos sem o treino seguinte entram como 'convidado' SEM convite
+ * (decisão do responsável, 03/12/2026): o professor manda o link, e quando o
+ * formulário chega o caminho é o mesmo. Fica de fora quem o Prescrev já
+ * conhece como avaliado ou troca de treino, e quem tem avaliação física
+ * comprada ou marcada. A anamnese recente NÃO tira: pode ser a do link.
+ */
+async function registrarVencidos(carteira, agora) {
+  const vencidos = vencidosDaTroca(carteira, { agora, hoje: hojeSP(agora) });
+  if (!vencidos.length) return 0;
+  const { data: existentes, error } = await supabase.from(TABELA).select('id_member, treino_id')
+    .in('id_member', vencidos.map(x => x.id_member));
+  if (error) return 0;
+  const tem = new Set((existentes ?? []).map(x => `${x.id_member}|${x.treino_id}`));
+  const novos = vencidos.filter(x => !tem.has(`${x.id_member}|${x.treino_id}`)).slice(0, NOVOS_POR_VEZ);
+  if (!novos.length) return 0;
+  const naConsulta = await comAvaliacaoRecente(novos.map(x => x.id_member), agora);
+  let feitos = 0;
+  for (const v of novos) {
+    try {
+      const membro = await buscarMembroPorId(v.id_member);
+      const phone = telefonesDoMembro(membro)[0] ?? null;
+      const email = membro?.email
+        || (membro?.contacts ?? []).find(x => /mail/i.test(String(x?.contactType ?? '')))?.description || null;
+      const nome = [membro?.firstName, membro?.lastName].filter(Boolean).join(' ').trim() || v.nome;
+      const situacao = await situacaoNaTroca({ evo: v.id_member, email });
+      const base = { ...v, nome, phone, email, cliente_id: situacao.cliente_id ?? null };
+      const linha = naConsulta.has(v.id_member)
+        ? { ...base, status: 'fora', motivo: 'Avaliação física comprada ou marcada: segue pela consulta.' }
+        : ['avaliado', 'troca_de_treino'].includes(situacao.motivo)
+          ? { ...base, status: 'fora', motivo: `Prescrev: ${situacao.motivo}` }
+          : { ...base, status: 'convidado', convidado_em: agora.toISOString(), motivo: MOTIVO_PELO_PROFESSOR };
+      const { error: errInserir } = await supabase.from(TABELA).insert(linha);
+      if (errInserir && errInserir.code !== '23505') throw new Error(errInserir.message);
+      if (!errInserir && linha.status === 'convidado') feitos++;
+    } catch (err) {
+      logger.warn(`[troca-treino] Vencido ${v.id_member} não registrado: ${err.message}`);
+    }
+  }
+  return feitos;
 }
 
 // ──────────────────────────────────────────────
@@ -156,7 +216,7 @@ export async function levantarConvites(agora = new Date()) {
 async function convidadosHoje(agora) {
   const inicio = new Date(`${hojeSP(agora)}T03:00:00Z`).toISOString(); // 00:00 em São Paulo
   const { count } = await supabase.from(TABELA).select('id', { count: 'exact', head: true })
-    .eq('status', 'convidado').gte('convidado_em', inicio);
+    .eq('status', 'convidado').not('texto', 'is', null).gte('convidado_em', inicio);
   return count ?? 0;
 }
 
@@ -256,7 +316,7 @@ export async function acompanharFormularios(agora = new Date()) {
         continue;
       }
       const r = await entradaPelaTrocaNoPrescrev({
-        evo: linha.id_member, email: linha.email, professorEvo: linha.professor_evo, desde: linha.convidado_em,
+        evo: linha.id_member, email: linha.email, professorEvo: linha.professor_evo, desde: desdeQuandoConta(linha),
       });
       if (!r.recebido) { await atualizar(linha.id, { conferido_em: agora.toISOString() }); continue; }
       await atualizar(linha.id, {
@@ -295,8 +355,8 @@ export async function avisarAlunos(agora = new Date()) {
   let saiu = 0;
   for (const linha of linhas) {
     try {
-      if (!linha.frases?.aluno || await estaSuprimido(linha.phone)) {
-        await atualizar(linha.id, { aluno_avisado_em: agora.toISOString(), motivo: 'Aviso ao aluno não saiu: sem frase ou número suprimido.' });
+      if (!linha.phone || !linha.frases?.aluno || await estaSuprimido(linha.phone)) {
+        await atualizar(linha.id, { aluno_avisado_em: agora.toISOString(), motivo: 'Aviso ao aluno não saiu: sem celular, sem frase ou número suprimido.' });
         continue;
       }
       await enviarAoAluno({

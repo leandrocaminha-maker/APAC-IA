@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  candidatosDaTroca, ddmm, ehAceite, oQueFazerComAResposta, preencher, recadoDoAluno, treinoQueVence,
+  candidatosDaTroca, ddmm, desdeQuandoConta, ehAceite, oQueFazerComAResposta, preencher, recadoDoAluno, treinoQueVence,
+  vencidosDaTroca,
 } from './troca-treino-regras.js';
 
 const treino = (id, inicio, validade, extra = {}) => ({ id, inicio, validade, professor_id: 7, professor: 'ROGERIO', ...extra });
@@ -80,4 +81,25 @@ test('preencher troca só o que veio', () => {
 test('o recado vai numa linha, sem aspas duplas e cortado', () => {
   assert.equal(recadoDoAluno('Posso  ir\nna "sexta"?'), "Posso ir na 'sexta'?");
   assert.equal(recadoDoAluno('a'.repeat(400)).length, 300);
+});
+
+test('vencidos: treino vencido há 1 a 60 dias, sem o seguinte; o mais recente primeiro', () => {
+  const agora = new Date('2026-12-03T15:00:00Z');
+  const lido = { lido_em: '2026-12-03T09:00:00Z', erro: null };
+  const carteira = [
+    { id_member: 1, nome: 'A', ...lido, treinos: [treino(1, '2026-09-01', '2026-12-02')] },           // ontem
+    { id_member: 2, nome: 'B', ...lido, treinos: [treino(2, '2026-08-01', '2026-10-10')] },           // há 54 dias
+    { id_member: 3, nome: 'C', ...lido, treinos: [treino(3, '2026-06-01', '2026-09-01')] },           // há mais de 60
+    { id_member: 4, nome: 'D', ...lido, treinos: [treino(4, '2026-09-01', '2026-12-03')] },           // vence hoje: é do convite
+    { id_member: 5, nome: 'E', ...lido, treinos: [treino(5, '2026-09-01', '2026-11-20'), treino(6, '2026-12-10', '2027-02-01')] }, // já renovado
+    { id_member: 6, nome: 'F', lido_em: '2026-11-20T09:00:00Z', erro: null, treinos: [treino(7, '2026-09-01', '2026-12-01')] },    // leitura velha
+  ];
+  assert.deepEqual(vencidosDaTroca(carteira, { agora, hoje: '2026-12-03' }).map(v => v.id_member), [1, 2]);
+  assert.deepEqual(candidatosDaTroca(carteira, { agora, hoje: '2026-12-03' }).map(v => v.id_member), [4], 'convite e vencidos não se misturam');
+});
+
+test('o formulário conta desde o convite, ou desde o vencimento quando ele veio antes', () => {
+  assert.equal(desdeQuandoConta({ convidado_em: '2026-12-03T17:00:00.000Z', validade: '2026-12-08' }), '2026-12-03T17:00:00.000Z');
+  assert.equal(desdeQuandoConta({ convidado_em: '2026-12-03T17:00:00.000Z', validade: '2026-11-25' }), '2026-11-25T03:00:00.000Z');
+  assert.equal(desdeQuandoConta({ convidado_em: '2026-12-03T17:00:00.000Z', validade: null }), '2026-12-03T17:00:00.000Z');
 });

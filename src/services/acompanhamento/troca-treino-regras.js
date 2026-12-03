@@ -62,6 +62,48 @@ export function candidatosDaTroca(carteira, { agora = new Date(), hoje, dias = D
   return saida.sort((a, b) => a.validade.localeCompare(b.validade) || a.id_member - b.id_member);
 }
 
+/** Treino vencido há mais que isso: o aluno parou e voltou, e não é troca de treino. */
+export const DIAS_DE_VENCIDO = 60;
+
+/**
+ * Quem da carteira está com o treino em curso JÁ VENCIDO, há até `dias`, sem
+ * o seguinte. A esses o convite não sai (decisão do responsável, 03/12/2026):
+ * o professor manda o link, e a linha existe só para o formulário que chegar
+ * seguir o mesmo caminho — aviso ao professor, marca e oferta do encontro.
+ * O aluno novo não está aqui: não tem treino de musculação vencido no EVO.
+ */
+export function vencidosDaTroca(carteira, { agora = new Date(), hoje, dias = DIAS_DE_VENCIDO } = {}) {
+  const corte = agora.getTime() - HORAS_DA_LEITURA * 3600_000;
+  const saida = [];
+  for (const a of carteira ?? []) {
+    if (!a?.lido_em || Date.parse(a.lido_em) < corte || a.erro) continue;
+    const lista = [...(a.treinos ?? [])].filter(t => t?.inicio)
+      .sort((x, y) => String(x.inicio).localeCompare(String(y.inicio)));
+    const t = lista.filter(x => x.inicio <= hoje).at(-1) ?? null;
+    if (!t?.validade || t.id == null || lista.some(x => x.inicio > hoje)) continue;
+    const ha = diasEntre(t.validade, hoje);
+    if (ha < 1 || ha > dias) continue;
+    saida.push({
+      id_member: a.id_member, nome: a.nome ?? null, treino_id: String(t.id), validade: String(t.validade).slice(0, 10),
+      professor_evo: Number.isInteger(t.professor_id) ? t.professor_id : null,
+      professor_evo_nome: t.professor ?? null,
+    });
+  }
+  return saida.sort((x, y) => y.validade.localeCompare(x.validade) || x.id_member - y.id_member);
+}
+
+/**
+ * Desde quando o formulário conta para a linha: do convite, ou do vencimento
+ * do treino quando ele veio antes — quem recebeu o link do professor pode ter
+ * respondido antes de a linha existir.
+ */
+export function desdeQuandoConta(linha) {
+  const convite = linha?.convidado_em ?? null;
+  const validade = linha?.validade ? `${String(linha.validade).slice(0, 10)}T03:00:00.000Z` : null;
+  if (!convite) return validade;
+  return validade && Date.parse(validade) < Date.parse(convite) ? validade : convite;
+}
+
 const plano = (texto) => String(texto ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
   .replace(/[^a-z0-9 ]/g, ' ').replace(/ +/g, ' ').trim();
 
