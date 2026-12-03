@@ -167,15 +167,17 @@ async function convidadosHoje(agora) {
  */
 export async function enviarConvites(agora = new Date()) {
   if (!estaNaJanela(agora)) return 0;
+  const real = envioReal();
+  // Ligado o envio, quem ficou 'simulado' recebe: o grupo levantado enquanto
+  // a Meta analisava o modelo não se perde (decisão do responsável, 03/12/2026).
   const { data: pendentes, error } = await supabase.from(TABELA).select('*')
-    .eq('status', 'pendente').order('validade', { ascending: true }).limit(20);
+    .in('status', real ? ['pendente', 'simulado'] : ['pendente']).order('validade', { ascending: true }).limit(20);
   if (error) {
     if (semTabela(error)) avisarSemTabela();
     return 0;
   }
   if (!pendentes?.length) return 0;
 
-  const real = envioReal();
   if (real) {
     if (!peloOficial() || envioAosAlunosPausado()) return 0;
     if (!(await modelosAprovados()).has(MODELOS.trocaTreino.nome)) return 0; // espera a Meta
@@ -184,14 +186,13 @@ export async function enviarConvites(agora = new Date()) {
   let cota = real ? Math.max(0, teto - await convidadosHoje(agora)) : pendentes.length;
 
   let feitos = 0;
-  const hoje = hojeSP(agora);
   for (const linha of pendentes) {
     if (cota <= 0) break;
     try {
-      if (linha.validade && linha.validade < hoje) {
-        await atualizar(linha.id, { status: 'fora', motivo: 'O treino venceu antes de o convite sair.' });
-        continue;
-      }
+      // Quem entrou na semana da troca recebe mesmo com o treino já vencido
+      // (decisão do responsável, 03/12/2026): a espera pelo modelo não o tira
+      // da fila. Quem já estava vencido ao ser levantado nem chega aqui
+      // (`candidatosDaTroca`): a esse o professor manda o link.
       if (await estaSuprimido(linha.phone)) {
         await atualizar(linha.id, { status: 'fora', motivo: 'Número suprimido: pediu para sair.' });
         continue;
