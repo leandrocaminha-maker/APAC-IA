@@ -121,6 +121,20 @@ que ele aprovou e não se reescreve sem pedido. Vale também depois: modelo
 reclassificado para marketing para os convites. Conferir:
 `npm run oficial -- modelos` e o log `[troca-treino]`.
 
+**A abertura do convite da troca de treino é o modelo `aviso_venc_treino`
+(04/12/2026).** A Meta aprovou `acomp_troca_treino` como MARKETING, e o
+responsável criou no painel `aviso_venc_treino` (UTILITY, posicional): "Olá,
+{{1}} … Seu treino aqui na AP Academia vence em {{2}}. Para avisar prof.
+{{3}}, basta clicar no botão.", botão "quero treino novo". `MODELOS.trocaTreino`
+aponta para ele; o toque (`BOTAO.queroTreinoNovo`, em `ehToqueDeLiberar`) solta
+o convite retido, que é a frase do Prescrev com o link do questionário. Os
+campos saem de `camposDoConviteDaTroca`: primeiro nome, validade em
+dd/mm/aaaa e o professor — o usuário do Prescrev ligado ao professor do EVO
+(`professor_do_treino`, da rota de situação com `professor_evo`: os treinos do
+Rogério saem como Vanessa), senão o do EVO, senão "da musculação". A regra do
+"só como utilidade" continua, agora sobre esse modelo. `acomp_troca_treino`
+ficou na conta, sem uso.
+
 **O encaminhamento à equipe leva o NOME COMPLETO do aluno (03/12/2026,
 pedido dos professores).** A ficha do Prescrev ganhou `aluno.nome_completo`
 (a versão da ficha continua 4: campo a mais), e `nomeParaAEquipe`

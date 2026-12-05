@@ -60,6 +60,7 @@ export const BOTAO = {
   verAgenda: 'Ver agenda',
   verRelatorio: 'Ver',
   receberAvaliacao: 'Receber',
+  queroTreinoNovo: 'quero treino novo',
 };
 
 /**
@@ -372,19 +373,34 @@ Object.assign(MODELOS, {
     botoes: [BOTAO.combinado],
   },
   // A entrada pela troca de treino (03/12/2026), a quem AINDA NÃO está no
-  // Prescrev: o treino perto de vencer e o questionário, que segue no toque.
-  // O corpo foi aprovado pelo responsável em 03/12/2026, como está.
+  // Prescrev: o aviso do treino perto de vencer, e o questionário, que segue
+  // no toque. Desde 04/12/2026 a abertura é o modelo `aviso_venc_treino`, que
+  // o responsável criou no painel da Meta (UTILITY): o `acomp_troca_treino`,
+  // de texto aprovado por ele em 03/12, a Meta aprovou como MARKETING. O
+  // corpo abaixo é cópia do que está na conta (o espaço antes de "Para"
+  // inclusive): é o que se grava na conversa. Não o edite aqui sem editar lá.
   trocaTreino: {
-    nome: 'acomp_troca_treino',
+    nome: 'aviso_venc_treino',
     completo: false,
-    corpo: 'Oi, {{1}}! Aqui é da AP Academia. O seu treino de musculação atual vale até {{2}}. ' +
-      'Pra equipe preparar o treino novo, tenho um questionário pra te enviar. ' +
-      `Toque em *${BOTAO.receberAvaliacao}* ou responda por aqui que eu mando.`,
-    campos: ['nome', 'validade_treino'],
-    exemplos: ['Fernanda', '15/12'],
-    botoes: [BOTAO.receberAvaliacao],
+    corpo: 'Olá, {{1}}\n\nSeu treino aqui na AP Academia vence em {{2}}.\n Para avisar prof. {{3}}, basta clicar no botão.',
+    campos: ['nome', 'validade_treino', 'professor'],
+    exemplos: ['Julia', '10/12/2026', 'João'],
+    botoes: [BOTAO.queroTreinoNovo],
   },
 });
+
+/**
+ * Os campos da abertura do convite da troca de treino (PURO): o primeiro nome,
+ * a validade por extenso (dd/mm/aaaa, como no exemplo aprovado) e o professor
+ * — o que responde por aquele treino no Prescrev, senão o do EVO, senão "da
+ * musculação" (o modelo diz "prof. {{3}}", e campo vazio a Meta recusa).
+ */
+export function camposDoConviteDaTroca({ nome, validade, professorDoPrescrev = null, professorDoEvo = null }) {
+  const [a, m, d] = String(validade ?? '').slice(0, 10).split('-');
+  const data = a && m && d ? `${d}/${m}/${a}` : String(validade ?? '');
+  const professor = String(professorDoPrescrev ?? '').trim() || String(professorDoEvo ?? '').trim() || 'da musculação';
+  return [nome, data, professor];
+}
 
 /**
  * Da lista de modelos da conta: os APROVADOS no idioma, e, entre eles, os que
@@ -641,7 +657,7 @@ export function ehToqueQueSoConfirma(texto) {
 /** O toque que só pede o conteúdo retido. */
 export function ehToqueDeLiberar(texto) {
   const t = String(texto ?? '').trim().toLowerCase();
-  return [BOTAO.ver, BOTAO.verRelatorio, BOTAO.verAgora, BOTAO.verAgenda, BOTAO.receber, BOTAO.comecar, BOTAO.verAvisos, BOTAO.receberAvaliacao].some(b => b.toLowerCase() === t);
+  return [BOTAO.ver, BOTAO.verRelatorio, BOTAO.verAgora, BOTAO.verAgenda, BOTAO.receber, BOTAO.comecar, BOTAO.verAvisos, BOTAO.receberAvaliacao, BOTAO.queroTreinoNovo].some(b => b.toLowerCase() === t);
 }
 
 /**

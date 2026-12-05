@@ -513,7 +513,7 @@ export const config = {
     // encontro no início do treino. Nasce DESLIGADA, em dois degraus:
     // `habilitado` liga o levantamento, e cada convite vira 'simulado' (o
     // texto que sairia, sem ir ao WhatsApp); `envio` manda de verdade — só
-    // pelo número oficial e com o modelo `acomp_troca_treino` aprovado COMO
+    // pelo número oficial e com o modelo de abertura (`aviso_venc_treino`) aprovado COMO
     // UTILIDADE (aprovado como marketing, espera a decisão do responsável).
     // Liga depois de o responsável revisar as frases. Com `envio` ligado e o
     // modelo em análise, fica ARMADO: sai sozinho quando a Meta aprovar.

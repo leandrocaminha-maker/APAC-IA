@@ -8,7 +8,7 @@ import { ehPedidoDePausa } from './conversa.js';
 import { textoDoAceite } from './comandos.js';
 import { pedidoDaSituacao } from './envio.js';
 import { corpoDoModelo } from '../whatsapp-oficial-regras.js';
-import { aprovadosDaConta, estadoDoGatilho, estadoSoUtilidade } from './canal-regras.js';
+import { aprovadosDaConta, camposDoConviteDaTroca, estadoDoGatilho, estadoSoUtilidade } from './canal-regras.js';
 import { treinoNovo, treinoVencendoDoAluno, PRIORIDADE } from './regua.js';
 
 test('o treino novo: do segundo treino do programa, até 3 dias depois de começar, uma vez', () => {
@@ -353,10 +353,10 @@ test('prazo vencido: o que não chegou suspende uma vez, e depois anda dizendo a
 
 test('o envio que só sai como utilidade: aprovado como marketing, espera', () => {
   const conta = (status, category, language = 'pt_BR') => aprovadosDaConta([
-    { name: 'acomp_troca_treino', status, category, language },
+    { name: 'aviso_venc_treino', status, category, language },
     { name: 'relat_agenda_atividades', status: 'APPROVED', category: 'UTILITY', language: 'pt_BR' },
   ]);
-  const estado = (...a) => estadoSoUtilidade({ nome: 'acomp_troca_treino', ...conta(...a) });
+  const estado = (...a) => estadoSoUtilidade({ nome: 'aviso_venc_treino', ...conta(...a) });
   assert.equal(estado('PENDING', 'MARKETING'), 'esperando', 'em análise não sai, seja qual for a categoria mostrada');
   assert.equal(estado('PENDING', 'UTILITY'), 'esperando');
   assert.equal(estado('APPROVED', 'UTILITY'), 'sai');
@@ -364,7 +364,19 @@ test('o envio que só sai como utilidade: aprovado como marketing, espera', () =
   assert.equal(estado('APPROVED', 'UTILITY', 'en_US'), 'esperando', 'o de outro idioma não conta');
   assert.equal(estado('REJECTED', 'UTILITY'), 'esperando');
   // Os aprovados de sempre não mudam: marketing aprovado continua na lista de nomes.
-  assert.ok(conta('APPROVED', 'MARKETING').nomes.has('acomp_troca_treino'));
-  assert.ok(!conta('APPROVED', 'MARKETING').utilidade.has('acomp_troca_treino'));
+  assert.ok(conta('APPROVED', 'MARKETING').nomes.has('aviso_venc_treino'));
+  assert.ok(!conta('APPROVED', 'MARKETING').utilidade.has('aviso_venc_treino'));
   assert.equal(estadoSoUtilidade({ nome: 'x', ...aprovadosDaConta(null) }), 'esperando', 'sem leitura da conta, espera');
+});
+
+test('a abertura do convite da troca de treino: o modelo aviso_venc_treino, com nome, data e professor', () => {
+  const m = MODELOS.trocaTreino;
+  assert.equal(m.nome, 'aviso_venc_treino');
+  assert.deepEqual(problemasDoModelo(m), []);
+  assert.ok(ehToqueDeLiberar('quero treino novo'), 'o botão do modelo libera o questionário retido');
+  const campos = camposDoConviteDaTroca({ nome: 'Julia', validade: '2026-12-10', professorDoPrescrev: 'Vanessa', professorDoEvo: 'Rogerio' });
+  assert.deepEqual(campos, ['Julia', '10/12/2026', 'Vanessa'], 'vale o professor ligado no Prescrev');
+  assert.equal(camposDoConviteDaTroca({ nome: 'Julia', validade: '2026-12-10', professorDoEvo: 'João' })[2], 'João');
+  assert.equal(camposDoConviteDaTroca({ nome: 'Julia', validade: '2026-12-10' })[2], 'da musculação', 'campo vazio a Meta recusa');
+  assert.equal(textoDoModelo(m, campos), 'Olá, Julia\n\nSeu treino aqui na AP Academia vence em 10/12/2026.\n Para avisar prof. Vanessa, basta clicar no botão.');
 });

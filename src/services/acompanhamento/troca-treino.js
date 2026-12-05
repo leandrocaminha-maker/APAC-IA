@@ -29,7 +29,7 @@
  * para o responsável conferir quem receberia. Nada vai ao WhatsApp.
  *
  * Com o envio ligado, o convite só sai pelo número OFICIAL, com o envio aos
- * alunos liberado e com o modelo `acomp_troca_treino` aprovado na Meta: ele
+ * alunos liberado e com o modelo de abertura (`aviso_venc_treino`) aprovado na Meta: ele
  * não cai no aviso genérico do acompanhamento, que fala de um programa que
  * este aluno ainda não tem.
  *
@@ -54,7 +54,7 @@ import { buscarMembroPorId } from '../evo-client.js';
 import { telefonesDoMembro } from '../vendas-regras.js';
 import { lerCarteira } from './carteira-treinos.js';
 import { enviarAoAluno, envioAosAlunosPausado, modelosPorCategoria, peloOficial } from './canal.js';
-import { MODELOS, estadoSoUtilidade } from './canal-regras.js';
+import { MODELOS, camposDoConviteDaTroca, estadoSoUtilidade } from './canal-regras.js';
 import { equipeAtivada } from './encaminhamentos.js';
 import { rotear } from './comandos.js';
 import { reservarSessaoDoEncontro } from './encontros.js';
@@ -291,9 +291,25 @@ export async function enviarConvites(agora = new Date()) {
         await supabase.from('wa_contacts').update({ tipo_contato: 'aluno', evo_member_id: linha.id_member })
           .eq('id', contato.id).is('tipo_contato', null);
       }
+      // O professor que a abertura cita: quem responde por aquele treino no
+      // Prescrev; sem vínculo (ou sem resposta do Prescrev), o do EVO.
+      let professorDoPrescrev = null;
+      if (linha.professor_evo) {
+        try {
+          professorDoPrescrev = (await situacaoNaTroca({ evo: linha.id_member, email: linha.email, professorEvo: linha.professor_evo })).professor_do_treino ?? null;
+        } catch (err) {
+          logger.warn(`[troca-treino] Professor do treino não lido no Prescrev (membro ${linha.id_member}): ${err.message}`);
+        }
+      }
       await enviarAoAluno({
         phone: linha.phone, texto: linha.texto, sentBy: SENT_BY_TROCA, abertura: true, nome, chave: 'troca:convite', oficial: true,
-        pedido: { modelo: MODELOS.trocaTreino, campos: [nome, ddmm(linha.validade)] },
+        pedido: {
+          modelo: MODELOS.trocaTreino,
+          campos: camposDoConviteDaTroca({
+            nome, validade: linha.validade,
+            professorDoPrescrev: primeiroNome(professorDoPrescrev ?? ''), professorDoEvo: primeiroNome(linha.professor_evo_nome ?? ''),
+          }),
+        },
         metadata: { troca_treino: 'convite', linha: linha.id },
       });
       await atualizar(linha.id, { status: 'convidado', convidado_em: new Date().toISOString() });

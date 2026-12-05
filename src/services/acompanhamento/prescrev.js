@@ -242,10 +242,13 @@ function conferirVersaoDaTroca(r) {
  * não recebe. Vem com as frases.
  * @returns {Promise<{convidar: boolean, motivo: string|null, cliente_id: string|null, mensagens: object, avisos: object}>}
  */
-export async function situacaoNaTroca({ evo, email }) {
+export async function situacaoNaTroca({ evo, email, professorEvo = null }) {
   const q = new URLSearchParams();
   if (evo) q.set('evo', String(evo));
   if (email) q.set('email', String(email));
+  // Com o professor do treino no EVO, volta `professor_do_treino`: o nome de
+  // quem responde por ele no Prescrev (os treinos do Rogério são da Vanessa).
+  if (professorEvo) q.set('professor_evo', String(professorEvo));
   return conferirVersaoDaTroca(await buscar(`/api/acompanhamento/troca-de-treino?${q}`));
 }
 
