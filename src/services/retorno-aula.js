@@ -6,6 +6,10 @@
  * As decisões estão em `retorno-aula-regras.js`; aqui se chama o modelo, o
  * banco e o WhatsApp.
  *
+ * Desde 04/12/2026 quem recebe o aviso da aula e responde é o professor do
+ * horário (aula-professores-regras.js); o gerente fica com as demais
+ * atividades. Onde se lê "coordenação" abaixo, leia "quem estava na aula".
+ *
  * ## O caminho
  *
  *  1. A coordenação (ou o gerente) escreve ao número da academia — em geral
@@ -31,7 +35,9 @@ import { supabase } from '../lib/supabase.js';
 import { logger } from '../lib/logger.js';
 import { aiUsage } from './ai-usage.js';
 import { gerencia, SENT_BY_GERENCIA } from './gerencia.js';
-import { idadeNaData, quandoSP, telefoneDaEquipe } from './gerencia-regras.js';
+import { idadeNaData, quandoSP, telefoneDaEquipe, quemInformou } from './gerencia-regras.js';
+import { aulaEhDoProfessor, nomeNaEscala } from './aula-professores-regras.js';
+import { mesmoNumero } from './acompanhamento/comandos.js';
 import { mudarEtapa, registrarEvento } from './funil.js';
 import { estaNaJanela } from './followup.js';
 import {
@@ -88,6 +94,33 @@ async function lerCandidatas(agora) {
   const consultores = await nomesDosConsultores();
   const aulas = (data || []).filter(l => (l.trilha || 'lead') === 'lead').map(l => aulaDoLead(l, consultores));
   return { candidatas: aulasCandidatas(aulas, agora), consultores };
+}
+
+/**
+ * Quem escreve, para o retorno: o papel nos avisos do painel (gerente,
+ * coordenação, professor com número cadastrado lá) ou, sem ele, o professor
+ * da escala que ativou o EQUIPE.
+ *
+ * @returns {Promise<{ papel: string|null, professor: object|null }>}
+ *   `professor`: `{ nome, phone }`, só quando o papel é 'professor'
+ */
+async function quemEscreve(phone) {
+  const papel = await gerencia.papelDoNumero(phone);
+  if (papel === 'professor') {
+    // Número cadastrado no painel: o nome é o da escala.
+    const cfg = await gerencia.carregarConfig();
+    const n = telefoneDaEquipe(phone);
+    const nome = Object.entries(cfg.avisos.professores).find(([, tel]) => tel === n)?.[0];
+    return nome ? { papel, professor: { nome, phone } } : { papel: null, professor: null };
+  }
+  if (PAPEIS_QUE_INFORMAM.includes(papel)) return { papel, professor: null };
+
+  // Pelos 8 últimos dígitos: o número oficial escreve o telefone de outro
+  // jeito (o nono dígito), e a tabela é de poucas linhas.
+  const { data, error } = await supabase.from('acomp_equipe').select('phone, profile_id, nome, papel');
+  const membro = error ? null : (data || []).find(m => mesmoNumero(m.phone, phone));
+  if (!membro || !nomeNaEscala(membro)) return { papel, professor: null };
+  return { papel: 'professor', professor: membro };
 }
 
 /** A mensagem que a coordenação citou, se for desta conversa. */
@@ -185,13 +218,18 @@ async function ajustarRetorno(leadId, ajuste) {
  *
  * @returns {Promise<{ lead: object, retorno: object, mudou: boolean }|null>}
  */
-export async function registrar(leadId, item, { por = null, agora = new Date() } = {}) {
+export async function registrar(leadId, item, { por = null, porNome = null, porPapel = null, agora = new Date() } = {}) {
   const { data: lead } = await supabase.from('crm_leads').select('*').eq('id', leadId).maybeSingle();
   if (!lead?.experimental_at) return null;
 
-  const { retorno, mudou } = mesclarRetorno(lead.metadata?.retorno_aula, item, { aula: lead.experimental_at, por, agora });
+  const { retorno, mudou } = mesclarRetorno(lead.metadata?.retorno_aula, item, {
+    aula: lead.experimental_at, por, porNome, porPapel, agora,
+  });
   const campos = { metadata: { ...(lead.metadata || {}), retorno_aula: retorno } };
   const quando = quandoSP(lead.experimental_at);
+  // "pela coordenação", "por Vanessa": o ator do evento segue 'coordenacao'
+  // (é o que o razão do lead já conhece), e o texto diz quem foi.
+  const quem = quemInformou(retorno);
 
   const aberto = !['ganho', 'perdido', 'finalizado'].includes(lead.stage);
   const proxima = Date.parse(lead.next_action_at || '');
@@ -206,13 +244,13 @@ export async function registrar(leadId, item, { por = null, agora = new Date() }
     atualizado = await mudarEtapa(lead, 'experimental_realizada', {
       actor: 'coordenacao',
       somenteAvanco: true,
-      motivo: 'A coordenação confirmou a presença na aula experimental',
+      motivo: `${quem.sujeito} confirmou a presença na aula experimental`,
       campos: { ...campos, experimental_status: 'realizada' },
     });
     await registrarEvento(lead.id, {
       type: 'experimental_realizada',
       actor: 'coordenacao',
-      summary: `Presença na aula de ${quando} confirmada pela coordenação`,
+      summary: `Presença na aula de ${quando} confirmada ${quem.por}`,
       payload: { aula: lead.experimental_at, por },
     });
   } else {
@@ -226,7 +264,7 @@ export async function registrar(leadId, item, { por = null, agora = new Date() }
       await registrarEvento(lead.id, {
         type: 'experimental_falta',
         actor: 'coordenacao',
-        summary: `Falta na aula de ${quando} confirmada pela coordenação`,
+        summary: `Falta na aula de ${quando} confirmada ${quem.por}`,
         payload: { aula: lead.experimental_at, por, presencaAnterior: lead.experimental_status },
       });
     }
@@ -236,7 +274,7 @@ export async function registrar(leadId, item, { por = null, agora = new Date() }
     await registrarEvento(lead.id, {
       type: 'retorno_coordenacao',
       actor: 'coordenacao',
-      summary: `Retorno da coordenação sobre a aula de ${quando}: ${resumoDoRetorno(retorno)}`,
+      summary: `Retorno ${quem.de} sobre a aula de ${quando}: ${resumoDoRetorno(retorno)}`,
       payload: { retorno, por },
     });
   }
@@ -364,19 +402,26 @@ export async function avisarConsultoresPendentes({ agora = new Date() } = {}) {
 export async function tratarMensagemDaEquipe({
   phone, contact, conversation, content, citada = null, mensagemId = null, responder, agora = new Date(),
 }) {
-  const papel = await gerencia.papelDoNumero(phone);
-  if (!PAPEIS_QUE_INFORMAM.includes(papel)) return false;
   if (!podeSerRetorno(content)) return false;
+  const { papel, professor } = await quemEscreve(phone);
+  if (!PAPEIS_QUE_INFORMAM.includes(papel)) return false;
 
   // Citando o que não é aviso da gerência (o briefing do acompanhamento, um
   // repasse da ponte), a mensagem é de lá.
   const origem = await mensagemCitada(contact.id, citada);
   if (origem && origem.sent_by !== SENT_BY_GERENCIA) return false;
 
-  const { candidatas, consultores } = await lerCandidatas(agora);
+  const lidas = await lerCandidatas(agora);
+  const consultores = lidas.consultores;
+  // O professor fala só das aulas dele na escala.
+  const candidatas = professor ? lidas.candidatas.filter(a => aulaEhDoProfessor(a, professor)) : lidas.candidatas;
   if (!candidatas.length) return false;
 
   const conversa = await conversaRecente(contact.id, { ignorarId: mensagemId, agora });
+  // A conversa do professor com este número é também a do acompanhamento
+  // (briefings, a ponte com o aluno). Só é retorno de aula o que cita um aviso
+  // de aula, ou vem até 12 h depois de um — o resto segue para a porta da equipe.
+  if (professor && !origem && !conversa.some(m => m.de === 'leia')) return false;
   const pedido = montarPedido({ candidatas, conversa, citada: origem?.content || null, mensagem: content });
   const saida = await interpretar(pedido, { conversationId: conversation?.id ?? null });
 
@@ -404,7 +449,9 @@ export async function tratarMensagemDaEquipe({
   const registrados = [];
   for (const item of lido.itens) {
     try {
-      const r = await registrar(item.leadId, item, { por: telefoneDeQuem, agora });
+      const r = await registrar(item.leadId, item, {
+        por: telefoneDeQuem, porNome: professor?.nome ?? null, porPapel: papel, agora,
+      });
       if (!r) continue;
       const aviso = await avisarConsultor(r.lead, { cfg, consultores, agora });
       const retorno = retornoDaAula(r.lead) || r.retorno;

@@ -66,7 +66,7 @@ test('pedido ao modelo: as aulas com lead_id, a conversa, a citada e a mensagem'
   assert.match(pedido, /lead_id 1268: Luiza Souza, 5 anos — Natação Infantil — seg 16\/11, 10h00 — consultor: Shirlei Lima/);
   assert.match(pedido, /Sistema: Qual Luiza\?/);
   assert.match(pedido, /MENSAGEM CITADA NA RESPOSTA:/);
-  assert.match(pedido, /MENSAGEM NOVA DA COORDENAÇÃO:\na da natação/);
+  assert.match(pedido, /MENSAGEM NOVA DA EQUIPE:\na da natação/);
 });
 
 test('resposta do modelo: tolera a cerca de código e recusa o que não se sustenta', () => {
@@ -181,6 +181,22 @@ test('nota do painel e resumo: uma linha, sem emoji de torcida', () => {
   const nota = notaParaConsultor(r);
   assert.match(nota, /^Retorno da coordenação: veio à aula · "amou" · venda quente · obs\.: prefere sábado\. É agora: vai pra cima/);
   assert.ok(!nota.includes('💪'));
+});
+
+test('retorno do professor do horário: os textos dizem o nome dele, sem "o professor"', () => {
+  const { retorno } = mesclarRetorno(null, { presenca: 'veio', satisfacao: 'adorou', temperatura: 'quente' }, {
+    aula: aula().experimental_at, por: '5511977770001', porNome: 'Vanessa', porPapel: 'professor',
+  });
+  assert.equal(retorno.por_nome, 'Vanessa');
+  assert.match(textoParaConsultor({ aula: aula(), consultor: 'Catia', retorno }), /\nVanessa contou: “adorou”\n/);
+  assert.match(notaParaConsultor(retorno), /^Retorno de Vanessa: veio à aula/);
+  assert.match(textoParaConsultor({ aula: aula(), consultor: 'Catia', retorno: { presenca: 'faltou', por_papel: 'gerente' } }),
+    /A gerência confirmou a falta\./);
+
+  // Completar sem dizer quem (o worker, um ajuste) não apaga o nome de quem contou.
+  const depois = mesclarRetorno(retorno, { observacao: 'quer o plano anual' }, { aula: retorno.aula });
+  assert.equal(depois.retorno.por_nome, 'Vanessa');
+  assert.equal(depois.retorno.por_papel, 'professor');
 });
 
 test('confirmação à coordenação: o que foi anotado e quem será avisado', () => {

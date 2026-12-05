@@ -74,10 +74,15 @@ export const EVENTOS_AULA = {
   sem_desfecho: 'Aula passou e sem desfecho depois de N dias',
 };
 
+/**
+ * Para quem vai o aviso de aula. As chaves são as de sempre; desde 04/12/2026
+ * `coordenacao` é o professor do horário da aula (aula-professores-regras.js),
+ * e sem professor que sirva o aviso vai ao gerente.
+ */
 export const DESTINOS = {
-  coordenacao: 'Coordenação',
+  coordenacao: 'Professor do horário',
   gerente: 'Gerente',
-  ambos: 'Gerente e coordenação',
+  ambos: 'Gerente e professor do horário',
 };
 
 export const DIAS_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
@@ -96,6 +101,9 @@ export const CONFIG_PADRAO = {
     // WhatsApp de cada consultor, pelo id em `crm_users`: é para onde vai o
     // retorno da coordenação sobre a aula (retorno-aula.js).
     consultores: {},
+    // WhatsApp de cada professor da escala das aulas experimentais, pelo nome
+    // (aula-professores-regras.js). Vale antes do número de quem ativou o EQUIPE.
+    professores: {},
     horaInicio: '08:00',
     horaFim: '20:30',
   },
@@ -149,10 +157,20 @@ function telefonesDosConsultores(entrada) {
   return saida;
 }
 
+/** `{ nome: telefone }`, só com nome de gente e celular válido. */
+function telefonesDosProfessores(entrada) {
+  const saida = {};
+  for (const [nome, tel] of Object.entries(entrada && typeof entrada === 'object' ? entrada : {}).slice(0, 20)) {
+    const n = telefoneDaEquipe(tel);
+    const chave = texto(nome, 30);
+    if (/^[\p{L} ]{2,30}$/u.test(chave) && n) saida[chave] = n;
+  }
+  return saida;
+}
+
 /**
- * O papel deste número nos avisos: 'gerente', 'coordenacao', 'consultor' ou
- * `null`. Quem tem dois papéis vale pelo primeiro desta ordem — é a ordem de
- * quem pode informar o retorno de uma aula.
+ * O papel deste número nos avisos: 'coordenacao', 'gerente', 'consultor',
+ * 'professor' ou `null`. Quem tem dois papéis vale pelo primeiro desta ordem.
  */
 export function papelDoNumero(config, telefone) {
   const n = telefoneDaEquipe(telefone);
@@ -161,6 +179,7 @@ export function papelDoNumero(config, telefone) {
   if (avisos.coordenacao?.includes(n)) return 'coordenacao';
   if (avisos.gerente?.includes(n)) return 'gerente';
   if (Object.values(avisos.consultores || {}).includes(n)) return 'consultor';
+  if (Object.values(avisos.professores || {}).includes(n)) return 'professor';
   return null;
 }
 
@@ -216,6 +235,7 @@ export function normalizarConfig(entrada = {}) {
       gerente: telefones(avisos.gerente),
       coordenacao: telefones(avisos.coordenacao),
       consultores: telefonesDosConsultores(avisos.consultores),
+      professores: telefonesDosProfessores(avisos.professores),
       horaInicio: hora(avisos.horaInicio, CONFIG_PADRAO.avisos.horaInicio),
       horaFim: hora(avisos.horaFim, CONFIG_PADRAO.avisos.horaFim),
     },
@@ -309,14 +329,30 @@ export function telefoneLegivel(p) {
 const ABERTAS_COM_AULA = new Set(['experimental_agendada', 'experimental_realizada']);
 
 /**
+ * Quem deu o retorno de uma aula, para os textos: o professor pelo nome (o
+ * cadastro não diz gênero: nada de "o professor Vanessa"), o gerente, ou a
+ * coordenação — que é também quem deu os retornos de antes de 04/12/2026,
+ * gravados sem `por_nome`.
+ *
+ * @returns {{ sujeito: string, por: string, de: string }}
+ *   "Vanessa" / "por Vanessa" / "de Vanessa"; "A coordenação" / "pela coordenação" / "da coordenação"
+ */
+export function quemInformou(retorno) {
+  const nome = String(retorno?.por_nome || '').trim();
+  if (retorno?.por_papel === 'professor' && nome) return { sujeito: nome, por: `por ${nome}`, de: `de ${nome}` };
+  if (retorno?.por_papel === 'gerente') return { sujeito: 'A gerência', por: 'pela gerência', de: 'da gerência' };
+  return { sujeito: 'A coordenação', por: 'pela coordenação', de: 'da coordenação' };
+}
+
+/**
  * O que se sabe da presença numa aula que já passou. A falta só conta se a
  * aula foi finalizada antes das 22h; a da virada do dia, o EVO dá a toda
  * oportunidade (ver `presencaNaSessao` em aula-regras.js).
  */
 export function presencaDaAula(l) {
-  // A coordenação estava na aula: o que ela disse vale mais que a chamada.
-  if (l.retorno?.presenca === 'veio') return 'presença confirmada pela coordenação';
-  if (l.retorno?.presenca === 'faltou') return 'falta confirmada pela coordenação';
+  // Quem estava na aula sabe mais que a chamada.
+  if (l.retorno?.presenca === 'veio') return `presença confirmada ${quemInformou(l.retorno).por}`;
+  if (l.retorno?.presenca === 'faltou') return `falta confirmada ${quemInformou(l.retorno).por}`;
   if (l.experimental_status === 'realizada' || l.stage === 'experimental_realizada') return 'presença registrada';
   if (l.experimental_status === 'faltou') return 'falta registrada';
   return 'presença não confirmada';
@@ -562,7 +598,7 @@ const ROTULO_EVENTO = {
   sem_desfecho: '📌 Aula passou, sem desfecho',
 };
 
-function linhaDaAula(aviso) {
+function linhaDaAula(aviso, { professor = false } = {}) {
   const a = aviso.aula;
   const idade = a.idade != null ? ` (${a.idade} ${a.idade === 1 ? 'ano' : 'anos'})` : '';
   const presenca = ['sem_presenca', 'sem_desfecho'].includes(aviso.evento) ? ` (${presencaDaAula(a)})` : '';
@@ -571,8 +607,10 @@ function linhaDaAula(aviso) {
     `*${a.nome}*${idade}`,
     `${a.atividade || 'Atividade não informada'} — ${quandoSP(a.experimental_at)}${presenca}`,
     `Contato: ${telefoneLegivel(a.telefone)}${a.consultor ? ` · ${a.consultor}` : ''}`,
-    `_Regra: ${aviso.regra.nome}_`,
-  ].join('\n');
+    // Ao professor a regra não diz nada; ao gerente, o motivo de ter vindo a ele.
+    professor ? null : `_Regra: ${aviso.regra.nome}_`,
+    !professor && aviso.motivo ? `_Sem professor para avisar: ${aviso.motivo}._` : null,
+  ].filter(Boolean).join('\n');
 }
 
 /** Os avisos de aula a que a coordenação pode responder contando como foi. */
@@ -580,7 +618,7 @@ const EVENTOS_QUE_PEDEM_RETORNO = new Set(['retorno', 'sem_presenca', 'sem_desfe
 
 /** O convite a responder, uma vez por mensagem. */
 export const PEDIDO_DE_RETORNO =
-  '↩️ _Responda aqui, por texto ou áudio: quem veio e como saiu da aula (gostou? perguntou de plano? ficou com dúvida?). ' +
+  '↩️ _Responda citando esta mensagem, por texto ou áudio: quem veio e como saiu da aula (gostou? perguntou de plano? ficou com dúvida?). ' +
   'Eu registro e aviso o consultor para fechar a matrícula._';
 
 const ROTULO_QUEM = { consultor: 'consultor', leia: 'Leia não respondeu' };
@@ -595,12 +633,17 @@ function linhaDoAlerta(a, agora) {
 /**
  * A mensagem de um ciclo para uma pessoa: alertas agrupados por tipo e
  * avisos de aula, no máximo `ITENS_POR_MENSAGEM` itens. Sem nada, `null`.
+ *
+ * Com `professor` (o primeiro nome), é a mensagem ao professor do horário: só
+ * aulas, sem a regra e sem o link do painel, que ele não abre.
  */
-export function mensagemDoCiclo({ alertas = [], aulas = [], link = '' }, agora = new Date()) {
+export function mensagemDoCiclo({ alertas = [], aulas = [], link = '', professor = null }, agora = new Date()) {
   const itens = alertas.length + aulas.length;
   if (!itens) return null;
 
-  const partes = [`*Painel gerencial — AP Academia*\n${itens} ${itens === 1 ? 'situação nova' : 'situações novas'}`];
+  const partes = [professor
+    ? `*Aulas experimentais — AP Academia*\n${professor}, ${itens === 1 ? 'uma aula sua' : `${itens} aulas suas`} para acompanhar`
+    : `*Painel gerencial — AP Academia*\n${itens} ${itens === 1 ? 'situação nova' : 'situações novas'}`];
   let usados = 0;
 
   for (const [tipo, t] of Object.entries(TIPOS_ALERTA)) {
@@ -615,12 +658,12 @@ export function mensagemDoCiclo({ alertas = [], aulas = [], link = '' }, agora =
   for (const aviso of aulas) {
     if (usados >= ITENS_POR_MENSAGEM) break;
     usados++;
-    partes.push(linhaDaAula(aviso));
+    partes.push(linhaDaAula(aviso, { professor: !!professor }));
     if (EVENTOS_QUE_PEDEM_RETORNO.has(aviso.evento)) pedeRetorno = true;
   }
   if (pedeRetorno) partes.push(PEDIDO_DE_RETORNO);
 
-  if (itens > usados) partes.push(`…e mais ${itens - usados} no painel.`);
-  if (link) partes.push(link);
+  if (itens > usados && !professor) partes.push(`…e mais ${itens - usados} no painel.`);
+  if (link && !professor) partes.push(link);
   return partes.join('\n\n');
 }

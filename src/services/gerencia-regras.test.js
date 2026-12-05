@@ -24,6 +24,13 @@ test('telefone da equipe aceita formato livre e põe o DDI', () => {
   assert.equal(telefoneDaEquipe('124094842454020'), null);
 });
 
+test('WhatsApp dos professores: pelo nome, só número válido, e o papel do número', () => {
+  const c = normalizarConfig({ avisos: { professores: { Andreia: '(11) 97777-0001', Nicholas: '123', '<b>': '11 97777-0002' } } });
+  assert.deepEqual(c.avisos.professores, { Andreia: '5511977770001' });
+  assert.equal(papelDoNumero(c, '11 97777-0001'), 'professor');
+  assert.deepEqual(normalizarConfig({}).avisos.professores, {});
+});
+
 test('config vazia vira o padrão, com avisos desligados', () => {
   const c = normalizarConfig({});
   assert.equal(c.avisos.ligado, false);

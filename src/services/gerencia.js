@@ -1,8 +1,8 @@
 /**
  * src/services/gerencia.js
  * O painel gerencial: o que está parado do nosso lado, as aulas
- * experimentais e os desfechos — e os avisos por WhatsApp ao gerente e à
- * coordenação.
+ * experimentais e os desfechos — e os avisos por WhatsApp ao gerente e, das
+ * aulas, ao professor do horário (até 04/12/2026, à coordenação).
  *
  * As decisões estão em `gerencia-regras.js`; aqui se lê o banco e se manda
  * mensagem.
@@ -29,12 +29,14 @@ import { sendText } from './evolution.js';
 import { getOrCreateContact, getOrCreateConversation, saveMessage } from './contacts.js';
 import { evoClient } from './evo-client.js';
 import {
-  CONFIG_PADRAO, TIPOS_ALERTA, EVENTOS_AULA, DESTINOS, DIAS_SEMANA, AVISO_ATE_DIAS,
+  CONFIG_PADRAO, TIPOS_ALERTA, EVENTOS_AULA, DESTINOS, DIAS_SEMANA, AVISO_ATE_DIAS, ITENS_POR_MENSAGEM,
   normalizarConfig, alertasDe, avisosDeAula, regrasQueCasam, mensagemDoCiclo,
   dentroDoHorario, diaUtil, idadeNaData, telefoneDaEquipe, aplicarBaixas, chaveDeAlertaValida,
-  papelDoNumero as papelNaConfig,
+  papelDoNumero as papelNaConfig, normalizar,
 } from './gerencia-regras.js';
 import { retornoDaAula } from './retorno-aula-regras.js';
+import { repartirAvisos, horariosPorNome, PROFESSORES_DA_ESCALA, PROFESSOR_DO_SABADO } from './aula-professores-regras.js';
+import { buscarEquipe } from './acompanhamento/prescrev.js';
 
 const CHAVE_CONFIG = 'gerencia:config';
 const CHAVE_AVISADOS = 'gerencia:avisados';
@@ -291,10 +293,13 @@ async function atividadesConhecidas() {
 /** Os dados da tela: alertas, aulas, desfechos, a configuração e os catálogos dela. */
 export async function painel({ dias = 30, agora = new Date() } = {}) {
   const periodo = [7, 30, 90].includes(Number(dias)) ? Number(dias) : 30;
-  const [config, dados, atividades, avisados, baixas, usuarios] = await Promise.all([
+  const [config, dados, atividades, avisados, baixas, usuarios, ativada] = await Promise.all([
     carregarConfig({ fresca: true }), lerDados({ dias: periodo, agora }), atividadesConhecidas(), lerAvisados(),
     lerBaixas(), supabase.from('crm_users').select('id, name, active').order('name'),
+    supabase.from('acomp_equipe').select('nome'),
   ]);
+  const primeiro = (n) => normalizar(n).split(' ')[0];
+  const comEquipe = new Set((ativada.data || []).map(a => primeiro(a.nome)));
 
   // As com baixa vêm junto, marcadas: a tela as esconde, e mostra se pedirem.
   const alertas = aplicarBaixas(alertasDe(dados.leadsAbertos, config, agora), baixas)
@@ -329,6 +334,11 @@ export async function painel({ dias = 30, agora = new Date() } = {}) {
       consultores: (usuarios.data || [])
         .filter(u => u.active !== false || config.avisos.consultores[u.id])
         .map(u => ({ id: u.id, nome: u.name })),
+      // Os professores da escala das aulas experimentais: o número cadastrado
+      // aqui vale antes do de quem ativou o EQUIPE (`equipe`: já ativou).
+      professores: PROFESSORES_DA_ESCALA.map(nome => ({
+        nome, equipe: comEquipe.has(primeiro(nome)), sabado: nome === PROFESSOR_DO_SABADO,
+      })),
     },
   };
 }
@@ -465,11 +475,13 @@ async function aulasQueMudaram(pacotes, agora) {
  */
 export async function avisar({ agora = new Date() } = {}) {
   const config = await carregarConfig({ fresca: true });
-  const { gerente, coordenacao, ligado } = config.avisos;
+  const { gerente, ligado } = config.avisos;
   if (!ligado) return { enviados: 0, motivo: 'avisos desligados' };
-  if (!gerente.length && !coordenacao.length) return { enviados: 0, motivo: 'ninguém para avisar' };
-  if (!diaUtil(agora)) return { enviados: 0, motivo: 'fim de semana ou feriado' };
-  if (!dentroDoHorario(agora, config.avisos)) return { enviados: 0, motivo: 'fora do horário' };
+
+  // O gerente recebe em dia útil, na janela dos avisos. O professor recebe no
+  // horário de trabalho dele (o do Prescrev), que pode ser antes das 10h ou
+  // no sábado — por isso o ciclo não para aqui.
+  const gerenteNoHorario = gerente.length > 0 && diaUtil(agora) && dentroDoHorario(agora, config.avisos);
 
   const dados = await lerDados({ dias: 14, agora });
   await completarIdades(dados.aulas, config);
@@ -478,12 +490,30 @@ export async function avisar({ agora = new Date() } = {}) {
   const recente = (a) => agora.getTime() - new Date(a.desde).getTime() <= AVISO_ATE_DIAS * DIA_MS;
   const alertas = alertasDe(dados.leadsAbertos, config, agora)
     .filter(a => recente(a) && !avisados[a.chave] && !baixas[a.chave]);
-  const aulas = avisosDeAula(dados.aulas, config, agora).filter(a => !avisados[a.chave]);
+  const aulas = avisosDeAula(dados.aulas, config, agora);
 
-  const pacotes = [
-    { telefones: gerente, alertas, aulas: aulas.filter(a => a.destino !== 'coordenacao') },
-    { telefones: coordenacao, alertas: [], aulas: aulas.filter(a => a.destino !== 'gerente') },
-  ].filter(p => p.telefones.length);
+  // Os avisos de aula que eram da coordenação vão ao professor do horário
+  // (04/12/2026). Sem a equipe do Prescrev não se sabe o horário de ninguém:
+  // o que é do professor espera o próximo ciclo (falha fechada).
+  let equipe = null;
+  if (aulas.some(a => a.destino !== 'gerente')) {
+    try {
+      const [ativada, lista] = await Promise.all([
+        supabase.from('acomp_equipe').select('phone, profile_id, nome, papel'), buscarEquipe(),
+      ]);
+      if (ativada.error) throw new Error(`acomp_equipe: ${ativada.error.message}`);
+      equipe = {
+        ativos: ativada.data || [], professores: config.avisos.professores,
+        horarios: horariosPorNome(lista), janela: config.avisos,
+      };
+    } catch (err) {
+      logger.warn(`[gerencia] Equipe do Prescrev não lida — os avisos aos professores esperam: ${err.message}`);
+    }
+  }
+
+  const pacotes = repartirAvisos({ alertas, aulas, avisados, equipe, gerenteNoHorario, teto: ITENS_POR_MENSAGEM, agora })
+    .map(p => ({ ...p, telefones: p.para === 'professor' ? [p.pessoa.phone] : gerente }));
+  if (!pacotes.length) return { enviados: 0, motivo: 'nada novo para quem está no horário' };
 
   // Antes de avisar a equipe de uma aula, o EVO confirma que ela segue de
   // pé. A Gabrielly foi dada ao gerente como "aula feita sem desfecho" em
@@ -503,7 +533,9 @@ export async function avisar({ agora = new Date() } = {}) {
   let enviados = 0;
   for (const p of pacotes) {
     if (!p.telefones.length) continue;
-    const texto = mensagemDoCiclo({ alertas: p.alertas, aulas: p.aulas, link }, agora);
+    const texto = mensagemDoCiclo({
+      alertas: p.alertas, aulas: p.aulas, link, professor: p.para === 'professor' ? p.pessoa.nome : null,
+    }, agora);
     if (!texto) continue;
     let saiu = false;
     for (const tel of p.telefones) {
@@ -515,14 +547,20 @@ export async function avisar({ agora = new Date() } = {}) {
         logger.error(`[gerencia] Aviso para ${tel} falhou: ${err.message}`);
       }
     }
-    if (saiu) for (const item of [...p.alertas, ...p.aulas]) avisados[item.chave] = agora.toISOString();
+    if (saiu) {
+      for (const item of p.alertas) avisados[item.chave] = agora.toISOString();
+      // O gerente e o professor têm chave própria: um não cala o aviso do outro.
+      for (const item of p.aulas) avisados[item.chaveDoEnvio] = agora.toISOString();
+      if (p.para === 'professor') logger.info(`[gerencia] ${p.aulas.length} aula(s) avisada(s) a ${p.pessoa.nome} (professor do horário)`);
+    }
   }
 
+  const aulasEnviadas = pacotes.reduce((s, p) => s + p.aulas.length, 0);
   if (enviados) {
     await gravarAvisados(avisados, agora);
-    logger.info(`[gerencia] ${enviados} aviso(s) enviado(s): ${alertas.length} situação(ões), ${aulas.length} aula(s)`);
+    logger.info(`[gerencia] ${enviados} aviso(s) enviado(s): ${alertas.length} situação(ões), ${aulasEnviadas} aula(s)`);
   }
-  return { enviados, alertas: alertas.length, aulas: aulas.length };
+  return { enviados, alertas: alertas.length, aulas: aulasEnviadas };
 }
 
 /** Uma mensagem de teste para cada número configurado. */
@@ -531,6 +569,7 @@ export async function enviarTeste() {
   const destinos = [
     ...config.avisos.gerente.map(t => ({ t, papel: 'gerente' })),
     ...config.avisos.coordenacao.map(t => ({ t, papel: 'coordenação' })),
+    ...Object.entries(config.avisos.professores).map(([nome, t]) => ({ t, papel: `professor das aulas experimentais (${nome})` })),
   ];
   if (!destinos.length) throw new Error('Nenhum número cadastrado para receber avisos.');
   const resultado = [];

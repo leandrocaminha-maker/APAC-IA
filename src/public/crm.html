@@ -2393,20 +2393,31 @@ function renderGerConfig() {
     <div class="ger-linha">
       <label class="largo">WhatsApp do gerente (separe por vírgula)
         <input class="campo" data-av="gerente" value="${esc(c.avisos.gerente.map(telefoneBonito).join(', '))}" placeholder="(11) 98259-2538"></label>
-      <label class="largo">WhatsApp da coordenação
+      <label class="largo">WhatsApp da coordenação (não recebe aviso de aula; pode informar o retorno)
         <input class="campo" data-av="coordenacao" value="${esc(c.avisos.coordenacao.map(telefoneBonito).join(', '))}" placeholder="(11) 9…"></label>
       <label>Das <input class="campo" type="time" data-av="horaInicio" value="${c.avisos.horaInicio}"></label>
       <label>Às <input class="campo" type="time" data-av="horaFim" value="${c.avisos.horaFim}"></label>
     </div>
     <div>
       <h4>WhatsApp dos consultores</h4>
-      <p class="ger-nota" style="margin:0 0 10px">Quando a coordenação responde à Leia dizendo quem veio à aula experimental e como saiu dela,
+      <p class="ger-nota" style="margin:0 0 10px">Quando o professor da aula responde à Leia dizendo quem veio à aula experimental e como saiu dela,
         o consultor responsável pelo atendimento recebe aqui a temperatura da venda e o recado para fechar a matrícula.
         Sem número (ou atendimento sem dono), o aviso vai ao gerente e fica na próxima ação do lead.</p>
       <div class="ger-linha">
         ${(cat.consultores || []).map(u => `<label>${esc(u.nome)}
           <input class="campo" data-consultor="${u.id}" value="${esc(c.avisos.consultores?.[u.id] ? telefoneBonito(c.avisos.consultores[u.id]) : '')}" placeholder="(11) 9…"></label>`).join('')
           || '<span class="ger-nota">Nenhum usuário cadastrado no painel.</span>'}
+      </div>
+    </div>
+    <div>
+      <h4>WhatsApp dos professores das aulas experimentais</h4>
+      <p class="ger-nota" style="margin:0 0 10px">O aviso de cada aula experimental vai ao professor do horário, e é ele quem responde
+        dizendo quem veio e como saiu da aula. O número cadastrado aqui vale antes do de quem ativou o EQUIPE;
+        sem um nem outro, o aviso da aula vai ao gerente.</p>
+      <div class="ger-linha">
+        ${(cat.professores || []).map(p => `<label>${esc(p.nome)}${p.sabado ? ' (sábados)' : ''}
+          <input class="campo" data-professor="${esc(p.nome)}" value="${esc(c.avisos.professores?.[p.nome] ? telefoneBonito(c.avisos.professores[p.nome]) : '')}"
+            placeholder="${p.equipe ? 'usa o do EQUIPE' : '(11) 9…'}"></label>`).join('')}
       </div>
     </div>
     <div>
@@ -2457,6 +2468,13 @@ $('#ger-config').addEventListener('change', e => {
     const numero = el.value.trim();
     if (numero) c.avisos.consultores[el.dataset.consultor] = numero;
     else delete c.avisos.consultores[el.dataset.consultor];
+    return gerAlterou();
+  }
+  if (el.dataset.professor) {
+    c.avisos.professores = c.avisos.professores || {};
+    const numero = el.value.trim();
+    if (numero) c.avisos.professores[el.dataset.professor] = numero;
+    else delete c.avisos.professores[el.dataset.professor];
     return gerAlterou();
   }
   if (el.dataset.alerta) {
