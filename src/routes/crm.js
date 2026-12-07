@@ -32,6 +32,10 @@ import { evoSync } from '../services/evo-sync.js';
 import { evoClient } from '../services/evo-client.js';
 import { aiAgent } from '../services/ai-agent.js';
 import { saveMessage, reactivateBot } from '../services/contacts.js';
+import { conversasNumero } from '../services/conversas-numero.js';
+import {
+  FILTRO_OFICIAL, NUMERO_OFICIAL, PERMISSAO_OFICIAL, ehDoOficial, numeroPedido, permissoesDoUsuario, podeVer,
+} from '../services/conversas-numero-regras.js';
 import { rodarEnsaio, ultimaRodada } from '../services/acompanhamento/ensaio.js';
 import { ativadosComHorario, criarTeste, listarEncaminhamentos } from '../services/acompanhamento/encaminhamentos.js';
 import * as simuladorAcomp from '../services/acompanhamento/simulador.js';
@@ -95,6 +99,8 @@ router.get('/api/eu', (req, res) => {
     // O painel muda de aparência em dry-run: sem esse aviso, o consultor
     // acha que vendeu e a venda não existe no EVO.
     dryRun: config.evo.dryRun,
+    // Os rótulos das abas de Conversas (o número de cada uma).
+    numeros: { principal: config.whatsapp.numeroPrincipal, oficial: config.whatsapp.numeroAcompanhamento },
   });
 });
 
@@ -584,9 +590,53 @@ router.post('/api/followups/handoffs-mudos', rota(async (req, res) => {
 // Conversas
 // ──────────────────────────────────────────────
 
-/** Lista de conversas, de todos os canais. */
+const SELECT_CONVERSA_DA_LISTA = `
+  id, status, channel, assigned_to, ai_enabled, started_at, last_message,
+  contato:wa_contacts ( id, phone, name, is_prospect, tags )
+`;
+
+/** A aba do número oficial pede a chave própria; o administrador tem todas. */
+function recusaDoOficial(req, res) {
+  if (podeVer(req.usuario, PERMISSAO_OFICIAL)) return false;
+  res.status(403).json({ erro: 'Você não tem acesso às conversas do número oficial.' });
+  return true;
+}
+
+/**
+ * A aba do número oficial: as conversas que têm mensagem dele, pela hora da
+ * última (`last_message` da conversa também anda com o número principal).
+ */
+async function listarConversasDoOficial(req, res, limite) {
+  const todas = await conversasNumero.conversasDoOficial();
+  const conversas = [];
+  for (let i = 0; i < todas.length && conversas.length < limite; i += 200) {
+    const lote = todas.slice(i, i + 200);
+    let q = supabase.from('wa_conversations').select(SELECT_CONVERSA_DA_LISTA).in('id', lote.map(c => c.id));
+    if (req.query.status) q = q.eq('status', req.query.status);
+    const { data, error } = await q;
+    if (error) return res.status(500).json({ erro: error.message });
+    const porId = new Map((data || []).map(c => [c.id, c]));
+    for (const { id, ultima } of lote) {
+      if (porId.has(id)) conversas.push({ ...porId.get(id), last_message: ultima });
+    }
+  }
+  res.json({ conversas: conversas.slice(0, limite), total: req.query.status ? conversas.length : todas.length });
+}
+
+/**
+ * Lista de conversas. `?numero=oficial` é a aba do número oficial; sem ele, a
+ * do número principal — de onde saem as conversas que só têm mensagem do
+ * oficial.
+ */
 router.get('/api/conversas', rota(async (req, res) => {
   const limite = Math.min(parseInt(req.query.limite || '100', 10), 300);
+
+  if (numeroPedido(req.query.numero) === NUMERO_OFICIAL) {
+    if (recusaDoOficial(req, res)) return;
+    return listarConversasDoOficial(req, res, limite);
+  }
+
+  const soDoOficial = [...await conversasNumero.conversasSoDoOficial()];
 
   let q = supabase
     .from('wa_conversations')
@@ -601,6 +651,7 @@ router.get('/api/conversas', rota(async (req, res) => {
   if (req.query.canal) q = q.eq('channel', req.query.canal);
   // Por padrão o simulador fica de fora: é teste interno, não atendimento.
   else if (req.query.incluirTestes !== 'true') q = q.neq('channel', CANAL_SIMULADOR);
+  if (soDoOficial.length) q = q.not('id', 'in', `(${soDoOficial.join(',')})`);
 
   const { data, error, count } = await q;
   if (error) return res.status(500).json({ erro: error.message });
@@ -618,6 +669,11 @@ router.get('/api/conversas', rota(async (req, res) => {
 router.get('/api/conversas/:id/mensagens', rota(async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const limite = Math.min(parseInt(req.query.limite || '300', 10), 1000);
+  // Cada aba mostra só o que andou pelo número dela (30/11/2026 em diante a
+  // conversa mistura os dois).
+  const numero = numeroPedido(req.query.numero);
+  const noOficial = numero === NUMERO_OFICIAL;
+  if (noOficial && recusaDoOficial(req, res)) return;
 
   const { data: conversa } = await supabase
     .from('wa_conversations')
@@ -630,12 +686,15 @@ router.get('/api/conversas/:id/mensagens', rota(async (req, res) => {
 
   if (!conversa) return res.status(404).json({ erro: 'Conversa não encontrada' });
 
-  const { data: mensagens } = await supabase
+  let consulta = supabase
     .from('wa_messages')
-    .select('id, direction, content, content_type, sent_by, status, media_url, metadata, created_at')
+    .select('id, direction, content, content_type, sent_by, status, media_url, metadata, evolution_msg_id, created_at')
     .eq('conversation_id', id)
     .order('created_at', { ascending: true })
     .limit(limite);
+  if (noOficial) consulta = consulta.or(FILTRO_OFICIAL);
+  const { data: lidas } = await consulta;
+  const mensagens = (lidas || []).filter(m => ehDoOficial(m) === noOficial);
 
   // Os handoffs vêm da própria tabela, não do metadata das mensagens.
   //
@@ -643,7 +702,10 @@ router.get('/api/conversas/:id/mensagens', rota(async (req, res) => {
   // correção — a marca na mensagem só existe daqui para a frente, mas o
   // `wa_human_handoffs` sempre teve o texto. E é a fonte certa de qualquer
   // forma: ali está o estado de resolvido, que a mensagem não carrega.
-  const { data: handoffs } = await supabase
+  //
+  // O handoff é da conversa, não de um número: fica na aba do principal, que
+  // é onde o consultor atende. A aba do oficial é só leitura.
+  const { data: handoffs } = noOficial ? { data: [] } : await supabase
     .from('wa_human_handoffs')
     .select('id, reason, resolved, assigned_to, created_at')
     .eq('conversation_id', id)
@@ -664,6 +726,7 @@ router.get('/api/conversas/:id/mensagens', rota(async (req, res) => {
 
   res.json({
     conversa,
+    numero,
     lead,
     handoffs: (handoffs || []).map(h => ({
       id: h.id,
@@ -1320,7 +1383,9 @@ router.get('/api/usuarios', rota(async (req, res) => {
     .order('name');
 
   if (error) return res.status(500).json({ erro: error.message });
-  res.json(data || []);
+  // As chaves de cada um (a aba do número oficial): o administrador tem todas.
+  const concedidas = await conversasNumero.permissoesConcedidas();
+  res.json((data || []).map(u => ({ ...u, permissoes: permissoesDoUsuario(u.role, concedidas[String(u.id)]) })));
 }));
 
 router.post('/api/usuarios', exigirAdmin, rota(async (req, res) => {
@@ -1364,7 +1429,9 @@ router.patch('/api/usuarios/:id', exigirAdmin, rota(async (req, res) => {
     update.password_hash = await hashSenha(req.body.senha);
   }
 
-  if (!Object.keys(update).length) return res.status(400).json({ erro: 'Nada para atualizar.' });
+  // As chaves além do papel moram em `crm_controle`, não em `crm_users`.
+  const mudaPermissoes = Array.isArray(req.body.permissoes);
+  if (!Object.keys(update).length && !mudaPermissoes) return res.status(400).json({ erro: 'Nada para atualizar.' });
 
   // Sempre sobra um administrador ativo. Tirar o último — inclusive a si
   // mesmo — trancaria o painel: ninguém mais cria consultor, redefine senha
@@ -1384,19 +1451,29 @@ router.patch('/api/usuarios/:id', exigirAdmin, rota(async (req, res) => {
     }
   }
 
-  const { data, error } = await supabase
-    .from('crm_users')
-    .update(update)
-    .eq('id', req.params.id)
-    .select('id, name, email, role, active')
-    .single();
+  let data = alvo;
+  if (Object.keys(update).length) {
+    const r = await supabase
+      .from('crm_users')
+      .update(update)
+      .eq('id', req.params.id)
+      .select('id, name, email, role, active')
+      .single();
 
-  if (error) return res.status(500).json({ erro: error.message });
+    if (r.error) return res.status(500).json({ erro: r.error.message });
+    data = r.data;
+  }
 
   if (update.role && update.role !== alvo.role) {
     logger.info(`[crm] ${req.usuario.nome} mudou ${alvo.name} de ${alvo.role} para ${update.role}`);
   }
-  res.json(data);
+
+  let permissoes;
+  if (mudaPermissoes) {
+    permissoes = await conversasNumero.gravarPermissoes(alvo.id, req.body.permissoes);
+    logger.info(`[crm] ${req.usuario.nome} deixou ${alvo.name} com as permissões: ${permissoes.join(', ') || 'nenhuma'}`);
+  }
+  res.json({ ...data, ...(permissoes ? { permissoes: permissoesDoUsuario(data.role, permissoes) } : {}) });
 }));
 
 export default router;

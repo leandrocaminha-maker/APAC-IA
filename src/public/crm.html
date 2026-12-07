@@ -577,6 +577,14 @@
       <div class="split" id="split-conversas">
         <div class="lista-conversas">
           <div style="padding:12px 14px;border-bottom:1px solid var(--borda)">
+            <!--
+              Uma aba por número. A do oficial só aparece para quem tem a chave
+              `conversas_oficial` (o administrador tem todas): ver iniciar().
+            -->
+            <div class="chips" id="c-numero" style="display:none">
+              <button class="chip ativo" data-numero="principal">Principal</button>
+              <button class="chip" data-numero="oficial">Oficial</button>
+            </div>
             <select class="campo" id="c-filtro">
               <option value="">Todas as conversas</option>
               <option value="human">Com consultor</option>
@@ -1421,6 +1429,7 @@ function desenharFila() {
 
 /** Da fila direto para a conversa, sem passar pela lista à mão. */
 async function irParaConversa(id) {
+  definirNumeroDasConversas('principal');
   await mostrarVista('conversas');
   await abrirConversa(id);
 }
@@ -1668,6 +1677,7 @@ async function abrirFicha(id) {
     $('nav button[data-vista=conversas]').classList.add('ativo');
     $$('.vista').forEach(v => v.classList.remove('ativa'));
     $('#vista-conversas').classList.add('ativa');
+    definirNumeroDasConversas('principal');
     carregarConversas().then(() => abrirConversa(b.dataset.conversa));
   }));
 
@@ -1886,9 +1896,32 @@ async function carregarCatalogo() {
 // Conversas
 // ══════════════════════════════════════════════════════
 
+/**
+ * As abas de Conversas: uma por número (07/12/2026). A conversa do contato é
+ * uma só no banco; o servidor separa as mensagens pelo número por onde
+ * passaram. A do oficial pede a chave `conversas_oficial`.
+ */
+const podeVerOficial = () => estado.usuario?.papel === 'admin'
+  || (estado.usuario?.permissoes || []).includes('conversas_oficial');
+
+function definirNumeroDasConversas(numero) {
+  estado.numeroConversas = numero === 'oficial' && podeVerOficial() ? 'oficial' : 'principal';
+  $$('#c-numero .chip').forEach(x => x.classList.toggle('ativo', x.dataset.numero === estado.numeroConversas));
+}
+
+$$('#c-numero .chip').forEach(c => c.addEventListener('click', () => {
+  if (estado.numeroConversas === c.dataset.numero) return;
+  definirNumeroDasConversas(c.dataset.numero);
+  estado.conversaAberta = null;
+  $('#split-conversas').classList.remove('abriu');
+  $('#painel-conversa').innerHTML = '<div class="aviso-vazio" id="conversa-vazia">Escolha uma conversa à esquerda.</div>';
+  carregarConversas().catch(err => toast(err.message, 'erro'));
+}));
+
 async function carregarConversas() {
   const p = new URLSearchParams();
   if ($('#c-filtro').value) p.set('status', $('#c-filtro').value);
+  if (estado.numeroConversas === 'oficial') p.set('numero', 'oficial');
 
   const { conversas } = await api('/conversas?' + p);
 
@@ -1923,7 +1956,8 @@ function anexoDoBalao(item) {
 }
 
 async function abrirConversa(id) {
-  const dado = await api(`/conversas/${id}/mensagens`);
+  const noOficial = estado.numeroConversas === 'oficial';
+  const dado = await api(`/conversas/${id}/mensagens${noOficial ? '?numero=oficial' : ''}`);
   estado.conversaAberta = dado;
 
   $$('#lista-conversas .item-conversa').forEach(el =>
@@ -1938,13 +1972,15 @@ async function abrirConversa(id) {
       <button class="btn pequeno" id="btn-voltar-lista" style="display:none">←</button>
       <div style="flex:1">
         <b>${esc(c.contato?.name || telefoneBonito(c.contato?.phone) || 'Sem nome')}</b><br>
-        <small style="color:var(--suave)">${esc(telefoneBonito(c.contato?.phone))} · ${esc(c.channel)} · ${esc(c.status)}</small>
+        <small style="color:var(--suave)">${esc(telefoneBonito(c.contato?.phone))} · ${esc(c.channel)} · ${esc(c.status)}${
+          ehSimulador ? '' : ` · pelo ${noOficial ? 'número oficial' : 'número principal'}${estado.numeros?.[estado.numeroConversas] ? ` (${esc(estado.numeros[estado.numeroConversas])})` : ''}`}</small>
       </div>
       ${dado.lead ? `<button class="btn pequeno" id="btn-abrir-lead">Ficha do lead</button>` : ''}
-      ${c.status === 'human' ? `<button class="btn pequeno" id="btn-reativar">Devolver para a Leia</button>` : ''}
+      ${c.status === 'human' && !noOficial ? `<button class="btn pequeno" id="btn-reativar">Devolver para a Leia</button>` : ''}
     </div>
     <div class="mensagens" id="mensagens"></div>
-    ${ehSimulador ? '' : `
+    ${noOficial ? `<div class="aviso-vazio" style="padding:10px 14px;border-top:1px solid var(--borda)">Somente leitura: o que saiu e chegou pelo número oficial. Para responder, use a aba Principal.</div>` : ''}
+    ${ehSimulador || noOficial ? '' : `
       <form class="responder" id="form-responder">
         <textarea class="campo" id="resposta" rows="1" placeholder="Responder pelo WhatsApp… (pausa a Leia)"></textarea>
         <button class="btn primario" type="submit">Enviar</button>
@@ -2968,6 +3004,11 @@ async function carregarUsuarios() {
                   data-nome="${esc(u.name)}" data-atual="${esc(u.role)}" aria-label="Perfil de ${esc(u.name)}">
             ${Object.entries(ROTULO_PAPEL).map(([v, r]) => `<option value="${v}" ${u.role === v ? 'selected' : ''}>${r}</option>`).join('')}
           </select>
+          <label style="font-size:13px;display:flex;gap:4px;align-items:center" title="Vê a aba do número oficial em Conversas. O administrador sempre vê.">
+            <input type="checkbox" data-oficial="${u.id}" data-nome="${esc(u.name)}"
+                   ${(u.permissoes || []).includes('conversas_oficial') ? 'checked' : ''} ${u.role === 'admin' ? 'disabled' : ''}>
+            Número oficial
+          </label>
           <button class="btn pequeno" data-redefinir="${u.id}" data-nome="${esc(u.name)}">Redefinir senha</button>
         </span>` : ''}
     </div>`).join('');
@@ -2976,6 +3017,19 @@ async function carregarUsuarios() {
     redefinirSenha(b.dataset.redefinir, b.dataset.nome)));
 
   $$('#lista-usuarios [data-papel]').forEach(s => s.addEventListener('change', () => mudarPapel(s)));
+
+  // A chave da aba do número oficial, por consultor.
+  $$('#lista-usuarios [data-oficial]').forEach(cx => cx.addEventListener('change', async () => {
+    cx.disabled = true;
+    try {
+      await api('/usuarios/' + cx.dataset.oficial, { metodo: 'PATCH', corpo: { permissoes: cx.checked ? ['conversas_oficial'] : [] } });
+      toast(`${cx.dataset.nome} ${cx.checked ? 'agora vê' : 'não vê mais'} as conversas do número oficial.`, 'ok');
+    } catch (err) {
+      cx.checked = !cx.checked;
+      toast(err.message, 'erro');
+    }
+    cx.disabled = false;
+  }));
 
   const sel = $('#f-dono');
   const atual = sel.value;
@@ -3051,6 +3105,13 @@ async function iniciar() {
   estado.usuario = eu.usuario;
 
   estado.dryRun = eu.dryRun;
+  estado.numeros = eu.numeros || {};
+
+  // As abas de Conversas só aparecem para quem tem a do número oficial.
+  $('#c-numero').style.display = podeVerOficial() ? '' : 'none';
+  if (estado.numeros.principal) $('#c-numero [data-numero=principal]').textContent = `Principal · ${estado.numeros.principal}`;
+  if (estado.numeros.oficial) $('#c-numero [data-numero=oficial]').textContent = `Oficial · ${estado.numeros.oficial}`;
+  definirNumeroDasConversas('principal');
 
   $('#quem-nome').textContent = eu.usuario.nome;
   $('#quem-papel').textContent = eu.usuario.papel;

@@ -16,6 +16,7 @@ import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { supabase } from '../lib/supabase.js';
 import { hashSenha, conferirSenha } from '../lib/senha.js';
+import { permissoesDe } from './conversas-numero.js';
 
 export { hashSenha, conferirSenha };
 
@@ -183,6 +184,9 @@ export async function exigirLogin(req, res, next) {
   }
 
   req.usuario = { id: usuario.id, nome: usuario.name, email: usuario.email, papel: usuario.role };
+  // As chaves além do papel (a aba do número oficial). Falha fechada: sem
+  // conseguir ler, o consultor fica sem nenhuma.
+  req.usuario.permissoes = await permissoesDe(req.usuario).catch(() => []);
   next();
 }
 
